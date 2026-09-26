@@ -2,32 +2,21 @@ import { Link } from "react-router-dom";
 import { PiArrowRight } from "react-icons/pi";
 import type { FolderSummary } from "../types";
 
-const paperColors = ["pink", "yellow", "blue", "purple", "green", "orange"] as const;
-
-function colorForFolder(id: string) {
-  let hash = 0;
-  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) | 0;
-  return paperColors[Math.abs(hash) % paperColors.length];
-}
-
-/** A compact file folder. The back sheet forms the raised tab; the front
- *  sheet overlaps it to make one clear silhouette. Pastel stock matches the
- *  sticky notes. High-contrast text keeps the folder readable on every theme. */
+/** Theme-native folder card. A thin folder outline and a small accent label
+ *  hint at a dossier; the card itself uses the active theme surfaces. */
 export default function FolderCard({ folder }: { folder: FolderSummary }) {
   const pct = folder.lessonCount
     ? Math.round((folder.solved / folder.lessonCount) * 100)
     : 0;
 
   return (
-    <Link
-      to={`/folder/${folder.id}`}
-      className="folder-card"
-      data-color={colorForFolder(folder.id)}
-    >
-      <span className="folder-back" aria-hidden="true">
-        <span className="folder-tab-label">
-          {folder.courseCount} {folder.courseCount === 1 ? "course" : "courses"}
-        </span>
+    <Link to={`/folder/${folder.id}`} className="folder-card">
+      <svg className="folder-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <path className="folder-outline-base" d="M1 19 H64 L73 2 H99 V99 H1 Z" />
+        <path className="folder-outline-accent" d="M64 19 L73 2 H99" />
+      </svg>
+      <span className="folder-label">
+        {folder.courseCount} {folder.courseCount === 1 ? "course" : "courses"}
       </span>
       <span className="folder-body">
         <span className="folder-title">{folder.title}</span>
