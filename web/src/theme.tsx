@@ -49,6 +49,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       /* ignore */
     }
     document.documentElement.setAttribute("data-theme", themeId);
+    document.documentElement.setAttribute("data-kind", theme.kind);
     applyFavicon(theme);
   }, [themeId, theme]);
 
