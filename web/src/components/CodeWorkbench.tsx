@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import confetti from "canvas-confetti";
-import { PiClock } from "react-icons/pi";
+import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
+import { PiArrowCounterClockwise, PiPlay, PiUploadSimple } from "react-icons/pi";
 import { api, ApiError } from "../api";
 import { diffLines } from "../diff";
 import type { CodeBlock, CustomTestResult, Lang, RunResult, SubmissionSummary, SubmitResult } from "../types";
+import AttemptsTab from "./AttemptsTab";
 import CodeEditor from "./CodeEditor";
+import Markdown from "./Markdown";
 import Mascot from "./Mascot";
-import ResultPanel from "./ResultPanel";
+import { HintsTab, PaneTabs, ProblemTab, SolutionTab, type PaneTab, type PaneTabDef } from "./ProblemPane";
+import TestConsole, { type ConsoleTab } from "./TestConsole";
 
 /** A quiet, tasteful celebration: theme-colored confetti from the bottom.
  *  Respects prefers-reduced-motion — no confetti there. */
@@ -31,18 +35,49 @@ function storageKey(courseId: string, lessonId: string, lang: string) {
   return `tc:${courseId}:${lessonId}:${lang}`;
 }
 
+/** Below the desktop breakpoint the page scrolls as a document (see styles.css),
+ *  so resizable panels give way to a plain stack. */
+function useNarrow() {
+  const q = "(max-width: 860px)";
+  const [narrow, setNarrow] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setNarrow(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return narrow;
+}
+
+const isMac = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform);
+const MOD = isMac ? "⌘" : "Ctrl";
+
 export default function CodeWorkbench({
   courseId,
   lessonId,
   block,
   lastLanguage,
   onAccepted,
+  lessonSlot,
+  hasLesson,
+  nextLesson,
+  solved,
+  hasAttempted,
+  zen,
 }: {
   courseId: string;
   lessonId: string;
   block: CodeBlock;
   lastLanguage: Lang | null;
   onAccepted: () => void;
+  /** The lesson's reading material + nav, rendered in the Lesson tab. */
+  lessonSlot: ReactNode;
+  hasLesson: boolean;
+  nextLesson: { id: string; title: string } | null;
+  solved: boolean;
+  hasAttempted: boolean;
+  /** Zen: the problem pane folds away and the editor takes the page. */
+  zen: boolean;
 }) {
   const isModule = block.mode === "module";
   const moduleLang = block.module?.language ?? "javascript";
@@ -52,11 +87,9 @@ export default function CodeWorkbench({
   const [submit, setSubmit] = useState<SubmitResult | null>(null);
   const [busy, setBusy] = useState<"run" | "submit" | null>(null);
   const [error, setError] = useState("");
-  const [showHints, setShowHints] = useState(false);
-  const [showSolution, setShowSolution] = useState(false);
+  const [solutionOpen, setSolutionOpen] = useState(false);
   const [solution, setSolution] = useState("");
   const [solutionLoading, setSolutionLoading] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<SubmissionSummary[] | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [selectedAttempt, setSelectedAttempt] = useState<number | null>(null);
@@ -64,6 +97,15 @@ export default function CodeWorkbench({
   const [customExpected, setCustomExpected] = useState("");
   const [customResult, setCustomResult] = useState<CustomTestResult | null>(null);
   const [customBusy, setCustomBusy] = useState(false);
+  // Problem-first: that is what you open this page to do. A first-timer is one
+  // click from the lesson, and the problem tab says so.
+  const [paneTab, setPaneTab] = useState<PaneTab>("problem");
+  const [consoleTab, setConsoleTab] = useState<ConsoleTab>(isModule ? "result" : "tests");
+  const [consoleOpen, setConsoleOpen] = useState(true);
+  // Zen: the problem is a strip above the editor; a tab click unfolds it.
+  const [zenOpen, setZenOpen] = useState(false);
+  const consolePanel = useRef<ImperativePanelHandle>(null);
+  const narrow = useNarrow();
   const byLang = useRef<Partial<Record<string, string>>>({});
 
   // ---- debounced localStorage saves ----
@@ -92,14 +134,12 @@ export default function CodeWorkbench({
   };
   useEffect(() => () => flushSave(), []);
 
-  // ---- attempt history ----
-  async function toggleHistory() {
-    if (historyOpen) {
-      setHistoryOpen(false);
-      return;
-    }
-    setHistoryOpen(true);
-    if (history) return;
+  const activeLang = (isModule ? moduleLang : lang) as Lang;
+  const starterFor = (l: string) =>
+    (block.starterCode as Record<string, string>)[l] ?? "";
+
+  // ---- attempt history (loaded the first time the tab is opened) ----
+  const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
     try {
       const r = await api.submissions(courseId, lessonId);
@@ -109,27 +149,28 @@ export default function CodeWorkbench({
     } finally {
       setHistoryLoading(false);
     }
-  }
+  }, [courseId, lessonId]);
 
-  const selectedSubmission =
-    history?.find((s) => s.id === selectedAttempt) ?? null;
+  useEffect(() => {
+    if (paneTab === "attempts" && history === null && !historyLoading) loadHistory();
+  }, [paneTab, history, historyLoading, loadHistory]);
+
+  const selectedSubmission = history?.find((s) => s.id === selectedAttempt) ?? null;
   const diff =
     selectedSubmission && history
       ? diffLines(
           history[history.indexOf(selectedSubmission) + 1]?.code ??
-            (block.starterCode as Record<string, string>)[
-              selectedSubmission.language
-            ] ??
+            (block.starterCode as Record<string, string>)[selectedSubmission.language] ??
             "",
           selectedSubmission.code
         )
       : null;
 
-  const activeLang = isModule ? moduleLang : lang;
-  const starterFor = (l: string) =>
-    (block.starterCode as Record<string, string>)[l] ?? "";
-
   useEffect(() => {
+    setPaneTab("problem");
+    setConsoleTab(isModule ? "result" : "tests");
+    setSolutionOpen(false);
+    setSolution("");
     if (isModule) {
       const k = storageKey(courseId, lessonId, moduleLang);
       byLang.current = {};
@@ -139,7 +180,6 @@ export default function CodeWorkbench({
       setRun(null);
       setSubmit(null);
       setError("");
-      setHistoryOpen(false);
       setHistory(null);
       setSelectedAttempt(null);
       return;
@@ -157,7 +197,6 @@ export default function CodeWorkbench({
     setRun(null);
     setSubmit(null);
     setError("");
-    setHistoryOpen(false);
     setHistory(null);
     setSelectedAttempt(null);
     setCustomArgs("");
@@ -165,16 +204,22 @@ export default function CodeWorkbench({
     setCustomResult(null);
   }, [courseId, lessonId, block, lastLanguage, isModule, moduleLang]);
 
+  function clearResults() {
+    setRun(null);
+    setSubmit(null);
+    setSelectedAttempt(null);
+    setCustomResult(null);
+  }
+
   function switchLang(l: Lang) {
     if (l === lang || isModule) return;
     flushSave();
     byLang.current[lang] = code;
     setCode(byLang.current[l] ?? block.starterCode[l] ?? "");
     setLang(l);
-    setRun(null);
-    setSubmit(null);
-    setSelectedAttempt(null);
-    setCustomResult(null);
+    setSolution("");
+    setSolutionOpen(false);
+    clearResults();
   }
 
   function onCodeChange(v: string) {
@@ -183,29 +228,33 @@ export default function CodeWorkbench({
     scheduleSave(storageKey(courseId, lessonId, activeLang), v);
     // The displayed result no longer matches the code — drop it so the user
     // doesn't read a stale "all tests passed" for code they just changed.
-    setRun(null);
-    setSubmit(null);
-    setSelectedAttempt(null);
-    setCustomResult(null);
+    clearResults();
   }
 
   function resetCode() {
+    if (code !== starterFor(activeLang) && !window.confirm("Reset to the starter code? Your current code for this language is replaced.")) return;
     flushSave();
     const starter = starterFor(activeLang);
     byLang.current[activeLang] = starter;
     setCode(starter);
     localStorage.setItem(storageKey(courseId, lessonId, activeLang), starter);
-    setRun(null);
-    setSubmit(null);
-    setSelectedAttempt(null);
-    setCustomResult(null);
+    clearResults();
+  }
+
+  /** Make sure the console is visible and on `tab` — results must never be
+   *  something you scroll to find. */
+  function showConsole(tab: ConsoleTab) {
+    setConsoleTab(tab);
+    setConsoleOpen(true);
+    consolePanel.current?.expand();
   }
 
   async function doRun() {
+    if (busy) return;
     setBusy("run");
-    setRun(null);
-    setSubmit(null);
+    clearResults();
     setError("");
+    showConsole("result");
     try {
       setRun(await api.run(courseId, lessonId, activeLang, code));
     } catch (e) {
@@ -216,13 +265,15 @@ export default function CodeWorkbench({
   }
 
   async function doSubmit() {
+    if (busy) return;
     setBusy("submit");
-    setRun(null);
-    setSubmit(null);
+    clearResults();
     setError("");
+    showConsole("result");
     try {
       const res = await api.submit(courseId, lessonId, activeLang, code);
       setSubmit(res);
+      setHistory(null); // the attempts tab refetches with the new row
       if (res.verdict === "accepted") {
         onAccepted();
         celebrate();
@@ -240,14 +291,7 @@ export default function CodeWorkbench({
     setError("");
     try {
       setCustomResult(
-        await api.customTest(
-          courseId,
-          lessonId,
-          activeLang,
-          code,
-          customArgs,
-          customExpected
-        )
+        await api.customTest(courseId, lessonId, activeLang, code, customArgs, customExpected)
       );
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "custom test failed");
@@ -256,12 +300,8 @@ export default function CodeWorkbench({
     }
   }
 
-  async function toggleSolution() {
-    if (showSolution) {
-      setShowSolution(false);
-      return;
-    }
-    setShowSolution(true);
+  async function revealSolution() {
+    setSolutionOpen(true);
     if (solution) return;
     setSolutionLoading(true);
     try {
@@ -269,6 +309,7 @@ export default function CodeWorkbench({
       setSolution(res.solution);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "solution unavailable");
+      setSolutionOpen(false);
     } finally {
       setSolutionLoading(false);
     }
@@ -288,249 +329,247 @@ export default function CodeWorkbench({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const allPassed = (r: RunResult | SubmitResult | null) =>
-    !!r && r.publicTests.length > 0 && r.publicTests.every((t) => t.passed);
+  useEffect(() => {
+    if (!zenOpen) return;
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && setZenOpen(false);
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [zenOpen]);
 
-  return (
-    <>
-      <div className="editor-window">
-        <div className="editor-header">
-          <div className="editor-tabs">
-            {isModule ? (
-              <span className="lang active" title={`editing ${block.module?.entry}`}>
-                {block.module?.entry ?? moduleLang}
-                <span className="lang-tag">
-                  {moduleLang === "typescript" ? "TS" : "JS"}
-                </span>
-              </span>
-            ) : (
-              LANGS.filter((l) => block.starterCode[l.id]).map((l) => (
-                <button
-                  key={l.id}
-                  className={`lang ${lang === l.id ? "active" : ""}`}
-                  onClick={() => switchLang(l.id)}
-                >
-                  {l.label}
-                </button>
-              ))
-            )}
-          </div>
-          {block.hints.length > 0 && (
-            <button
-              className={`ghost small-ghost ${showHints ? "on" : ""}`}
-              onClick={() => setShowHints((s) => !s)}
-            >
-              hints
-            </button>
-          )}
-          <button className="ghost small-ghost" onClick={toggleSolution}>
-            {showSolution ? "hide solution" : "solution"}
-          </button>
-          <button
-            className={`ghost small-ghost ${historyOpen ? "on" : ""}`}
-            onClick={toggleHistory}
-            title="past submissions"
-          >
-            <PiClock size={13} /> history
-          </button>
-          <button className="ghost small-ghost" onClick={resetCode}>
-            reset
-          </button>
-        </div>
-        <CodeEditor language={activeLang} value={code} onChange={onCodeChange} />
-      </div>
+  // ---- left pane ----
+  const tabs: PaneTabDef[] = [
+    { id: "problem", label: "Problem" },
+    ...(hasLesson ? [{ id: "lesson" as const, label: "Lesson" }] : []),
+    ...(block.hints.length ? [{ id: "hints" as const, label: "Hints", badge: String(block.hints.length) }] : []),
+    { id: "solution", label: "Solution" },
+    ...(!isModule ? [{ id: "attempts" as const, label: "Attempts", badge: history?.length ? String(history.length) : undefined }] : []),
+  ];
 
-      {historyOpen && (
-        <div className="history-panel">
-          <div className="history-head">
-            <span className="muted small">past submissions</span>
-            {historyLoading && <span className="muted small">loading…</span>}
-            {!historyLoading && history?.length === 0 && (
-              <span className="muted small">no submissions yet — submit once and it shows up here</span>
-            )}
-          </div>
-          {history && history.length > 0 && (
-            <>
-              <div className="history-list">
-                {history.map((s) => (
-                  <button
-                    key={s.id}
-                    className={`history-row ${selectedAttempt === s.id ? "active" : ""}`}
-                    onClick={() => setSelectedAttempt(s.id)}
-                  >
-                    <span className={`verdict-chip verdict-${s.verdict}`}>
-                      {s.verdict}
-                    </span>
-                    <span className="history-meta">
-                      {s.language} · {s.publicPassed}/{s.publicTotal} pub
-                      {s.privateTotal > 0 && ` · ${s.privatePassed}/${s.privateTotal} hidden`}
-                    </span>
-                    <span className="muted small">
-                      {new Date(s.createdAt).toLocaleString()}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              {selectedSubmission && (
-                <div className="history-detail">
-                  <div className="history-detail-head">
-                    <span className="muted small">
-                      diff vs the attempt before it {diff && diff.filter((l) => l.kind !== "same").length === 0 && "— identical code"}
-                    </span>
-                    <button
-                      className="ghost small-ghost"
-                      onClick={() => {
-                        flushSave();
-                        byLang.current[activeLang] = selectedSubmission.code;
-                        setCode(selectedSubmission.code);
-                        scheduleSave(
-                          storageKey(courseId, lessonId, activeLang),
-                          selectedSubmission.code
-                        );
-                        setRun(null);
-                        setSubmit(null);
-                        setSelectedAttempt(null);
-                        setCustomResult(null);
-                      }}
-                    >
-                      use this code
-                    </button>
-                  </div>
-                  {diff && diff.some((l) => l.kind !== "same") ? (
-                    <pre className="history-diff">
-                      {diff
-                        .filter((l) => l.kind !== "same")
-                        .map((l, i) => (
-                          <div key={i} className={`diff-${l.kind}`}>
-                            {l.kind === "add" ? "+" : "−"} {l.text}
-                          </div>
-                        ))}
-                    </pre>
-                  ) : (
-                    <pre className="history-code">{selectedSubmission.code}</pre>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+  const leftBody = (() => {
+    switch (paneTab) {
+      case "lesson":
+        return lessonSlot;
+      case "hints":
+        return <HintsTab hints={block.hints} />;
+      case "solution":
+        return (
+          <SolutionTab
+            lang={activeLang}
+            solution={solution}
+            loading={solutionLoading}
+            revealed={solutionOpen}
+            onReveal={revealSolution}
+            onHide={() => setSolutionOpen(false)}
+          />
+        );
+      case "attempts":
+        return (
+          <AttemptsTab
+            history={history}
+            loading={historyLoading}
+            selectedId={selectedAttempt}
+            onSelect={setSelectedAttempt}
+            diff={diff}
+            selected={selectedSubmission}
+            onUse={(c) => {
+              flushSave();
+              byLang.current[activeLang] = c;
+              setCode(c);
+              scheduleSave(storageKey(courseId, lessonId, activeLang), c);
+              clearResults();
+            }}
+          />
+        );
+      default:
+        return (
+          <ProblemTab
+            block={block}
+            lang={activeLang}
+            hasLesson={hasLesson}
+            onGoLesson={() => setPaneTab("lesson")}
+          />
+        );
+    }
+  })();
 
-      {showHints && (
-        <div className="hints-box">
-          {block.hints.map((h, i) => (
-            <div key={i} className="hint">
-              <span className="muted">hint {i + 1}:</span> {h}
-            </div>
-          ))}
-        </div>
-      )}
-      {showSolution && (
-        <div className="solution-box">
-          <div className="solution-head">
-            <span className="muted">reference solution</span>
-            <button className="ghost small-ghost" onClick={() => setShowSolution(false)}>
-              hide
-            </button>
-          </div>
-          {solutionLoading ? (
-            <div className="muted small">loading…</div>
-          ) : (
-            <pre className="solution-code">{solution}</pre>
-          )}
-        </div>
-      )}
+  const left = (
+    <div className="pw-left">
+      <PaneTabs tabs={tabs} tab={paneTab} onTab={setPaneTab} />
+      <div className="pw-pane-scroll">{leftBody}</div>
+    </div>
+  );
 
-      <div className="actions">
+  // ---- right pane ----
+  const langs = LANGS.filter((l) => block.starterCode[l.id]);
+  const toolbar = (
+    <div className="pw-toolbar">
+      <div className="pw-langs">
         {isModule ? (
-          <button className="btn submit" onClick={doSubmit} disabled={busy !== null}>
+          <span className="lang active" title={`editing ${block.module?.entry}`}>
+            {block.module?.entry ?? moduleLang}
+            <span className="lang-tag">{moduleLang === "typescript" ? "TS" : "JS"}</span>
+          </span>
+        ) : (
+          langs.map((l) => (
+            <button
+              key={l.id}
+              className={`lang ${lang === l.id ? "active" : ""}`}
+              onClick={() => switchLang(l.id)}
+            >
+              {l.label}
+            </button>
+          ))
+        )}
+      </div>
+      <div className="pw-toolbar-right">
+        <button className="ghost small-ghost" onClick={resetCode} title="reset to starter code">
+          <PiArrowCounterClockwise size={13} /> reset
+        </button>
+        {isModule ? (
+          <button className="btn submit pw-btn" onClick={doSubmit} disabled={busy !== null}>
             <Mascot size={14} state={busy === "submit" ? "running" : "idle"} />
             {busy === "submit" ? "checking…" : "check"}
+            <kbd>{MOD}↵</kbd>
           </button>
         ) : (
           <>
-            <button className="btn run" onClick={doRun} disabled={busy !== null || customBusy}>
-              <Mascot size={14} state={busy === "run" ? "running" : "idle"} />
+            <button className="btn run pw-btn" onClick={doRun} disabled={busy !== null || customBusy}>
+              <PiPlay size={13} />
               {busy === "run" ? "running…" : "run"}
+              <kbd>{MOD}↵</kbd>
             </button>
-            <button className="btn submit" onClick={doSubmit} disabled={busy !== null || customBusy}>
-              <Mascot size={14} state={busy === "submit" ? "running" : "idle"} />
+            <button className="btn submit pw-btn" onClick={doSubmit} disabled={busy !== null || customBusy}>
+              <PiUploadSimple size={14} />
               {busy === "submit" ? "submitting…" : "submit"}
+              <kbd>⇧{MOD}↵</kbd>
             </button>
           </>
         )}
-        <span className="muted small">
-          {isModule
-            ? "check = run the visible test suite on a real node server"
-            : "run = visible tests · submit = hidden too"}
-        </span>
       </div>
+    </div>
+  );
 
-      {!isModule && (
-        <div className="custom-test">
-          <div className="custom-test-head muted small">
-            custom test — run your own input against your code
-          </div>
-          <div className="custom-test-fields">
-            <textarea
-              className="custom-test-input"
-              rows={2}
-              placeholder="args — JSON array, e.g. [4, 80, 50]"
-              value={customArgs}
-              onChange={(e) => {
-                setCustomArgs(e.target.value);
+  const consoleEl = (
+    <TestConsole
+      block={block}
+      lang={activeLang}
+      tab={consoleTab}
+      onTab={setConsoleTab}
+      open={consoleOpen}
+      onToggle={() => {
+        if (consoleOpen) consolePanel.current?.collapse();
+        else consolePanel.current?.expand();
+        setConsoleOpen(!consoleOpen);
+      }}
+      run={run}
+      submit={submit}
+      busy={busy}
+      error={error}
+      nextLesson={nextLesson}
+      courseId={courseId}
+      custom={
+        isModule
+          ? undefined
+          : {
+              args: customArgs,
+              expected: customExpected,
+              onArgs: (v) => {
+                setCustomArgs(v);
                 setCustomResult(null);
-              }}
-              spellCheck={false}
-            />
-            <textarea
-              className="custom-test-input"
-              rows={2}
-              placeholder="expected output, e.g. 7"
-              value={customExpected}
-              onChange={(e) => {
-                setCustomExpected(e.target.value);
+              },
+              onExpected: (v) => {
+                setCustomExpected(v);
                 setCustomResult(null);
-              }}
-              spellCheck={false}
-            />
-          </div>
-          <div className="custom-test-actions">
-            <button
-              className="ghost"
-              onClick={doCustomTest}
-              disabled={busy !== null || customBusy}
-            >
-              {customBusy ? "running…" : "run custom test"}
-            </button>
-            {customResult && (
-              <span
-                className={`custom-test-verdict ${customResult.passed ? "ok" : "err"}`}
-              >
-                {customResult.passed ? (
-                  "pass — output matches"
-                ) : customResult.error ? (
-                  customResult.error
-                ) : (
-                  <>
-                    expected {customResult.expected} · got{" "}
-                    {customResult.actual ?? "(none)"}
-                  </>
-                )}
-              </span>
-            )}
-          </div>
+              },
+              result: customResult,
+              busy: customBusy,
+              onRun: doCustomTest,
+            }
+      }
+    />
+  );
+
+  const editor = (
+    <div className="pw-editor">
+      {toolbar}
+      <CodeEditor language={activeLang} value={code} onChange={onCodeChange} />
+    </div>
+  );
+
+  // Solved state rides on the editor frame as a quiet accent, not a banner.
+  const frameClass = `pw-right ${solved ? "is-solved" : ""} ${hasAttempted ? "" : "is-fresh"}`;
+
+  if (narrow) {
+    return (
+      <div className="pw-stack">
+        {!zen && left}
+        <div className={frameClass}>
+          <div className="pw-editor-fixed">{editor}</div>
+          {consoleEl}
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {error && <div className="form-error">{error}</div>}
-      <ResultPanel
-        run={run}
-        submit={submit}
-        output={(run ?? submit)?.output}
-        preview={block.module?.preview}
-        previewUnlocked={allPassed(submit) || allPassed(run)}
-      />
-    </>
+  const right = (
+    <div className={frameClass}>
+      <PanelGroup direction="vertical" autoSaveId="trucoder-pw-v" className="pw-vgroup">
+        <Panel defaultSize={62} minSize={30} className="pw-vpanel">
+          {editor}
+        </Panel>
+        <PanelResizeHandle className="pw-vhandle" />
+        <Panel
+          ref={consolePanel}
+          defaultSize={38}
+          minSize={14}
+          collapsible
+          collapsedSize={6}
+          onCollapse={() => setConsoleOpen(false)}
+          onExpand={() => setConsoleOpen(true)}
+          className="pw-vpanel"
+        >
+          {consoleEl}
+        </Panel>
+      </PanelGroup>
+    </div>
+  );
+
+  if (zen)
+    return (
+      <div className="pw-zen">
+        <div className={`pw-zen-top ${zenOpen ? "open" : ""}`}>
+          <PaneTabs
+            tabs={tabs}
+            tab={zenOpen ? paneTab : ("" as PaneTab)}
+            onTab={(t) => {
+              if (zenOpen && t === paneTab) setZenOpen(false);
+              else {
+                setPaneTab(t);
+                setZenOpen(true);
+              }
+            }}
+          />
+          {zenOpen ? (
+            <div className="pw-pane-scroll pw-zen-scroll">{leftBody}</div>
+          ) : (
+            <button className="pw-zen-peek" onClick={() => setZenOpen(true)} title="show the full problem">
+              <Markdown>{block.task}</Markdown>
+            </button>
+          )}
+        </div>
+        {right}
+      </div>
+    );
+
+  return (
+    <PanelGroup direction="horizontal" autoSaveId="trucoder-pw-h" className="split-group">
+      <Panel defaultSize={44} minSize={28} className="pw-hpanel">
+        {left}
+      </Panel>
+      <PanelResizeHandle className="resize-handle" />
+      <Panel defaultSize={56} minSize={40} className="pw-hpanel">
+        {right}
+      </Panel>
+    </PanelGroup>
   );
 }

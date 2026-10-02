@@ -20,6 +20,18 @@ function normalizeHex(hex: string): string {
     : hex;
 }
 
+/** Blend two hex colors (t = share of b) → 6-digit hex without the '#'. */
+function mix(a: string, b: string, t: number): string {
+  const pa = normalizeHex(a).replace("#", "");
+  const pb = normalizeHex(b).replace("#", "");
+  const ch = (i: number) => {
+    const x = parseInt(pa.slice(i, i + 2), 16);
+    const y = parseInt(pb.slice(i, i + 2), 16);
+    return Math.round(x + (y - x) * t).toString(16).padStart(2, "0");
+  };
+  return ch(0) + ch(2) + ch(4);
+}
+
 function hexToRgba(hex: string, a: number): string {
   const n = normalizeHex(hex).replace("#", "");
   const r = parseInt(n.slice(0, 2), 16);
@@ -58,7 +70,32 @@ function defineEditorTheme(monaco: any, t: ThemeDef) {
     monaco.editor.defineTheme(monacoThemeName(t.id), {
       base: t.kind === "dark" ? "vs-dark" : "vs",
       inherit: true,
-      rules: [],
+      // Token colors come from the theme palette (like monkeytype's caret and
+      // accent do), so code reads as part of the theme instead of the stock
+      // blue/green of vs/vs-dark. Four hues: accent, ok, err, and an ink/accent
+      // blend; comments and punctuation recede into muted.
+      rules: [
+        { token: "comment", foreground: mix(c.muted, c.bg, 0.1), fontStyle: "italic" },
+        { token: "keyword", foreground: mix(c.accent, c.ink, 0.1) },
+        { token: "keyword.control", foreground: mix(c.accent, c.ink, 0.1) },
+        { token: "storage", foreground: mix(c.accent, c.ink, 0.1) },
+        { token: "string", foreground: mix(c.ok, c.ink, 0.1) },
+        { token: "string.escape", foreground: mix(c.ok, c.ink, 0.45) },
+        { token: "number", foreground: mix(c.err, c.ink, 0.1) },
+        { token: "type", foreground: mix(c.accent, c.ink, 0.55) },
+        { token: "type.identifier", foreground: mix(c.accent, c.ink, 0.55) },
+        { token: "annotation", foreground: mix(c.err, c.accent, 0.5) },
+        { token: "keyword.int", foreground: mix(c.accent, c.ink, 0.55) },
+        { token: "keyword.type", foreground: mix(c.accent, c.ink, 0.55) },
+        { token: "delimiter.square", foreground: mix(c.muted, c.ink, 0.35) },
+        { token: "delimiter.curly", foreground: mix(c.muted, c.ink, 0.35) },
+        { token: "delimiter.parenthesis", foreground: mix(c.muted, c.ink, 0.35) },
+        { token: "delimiter.bracket", foreground: mix(c.muted, c.ink, 0.35) },
+        { token: "delimiter.angle", foreground: mix(c.muted, c.ink, 0.35) },
+        { token: "delimiter", foreground: mix(c.muted, c.ink, 0.35) },
+        { token: "operator", foreground: mix(c.accent, c.ink, 0.5) },
+        { token: "identifier", foreground: c.ink.replace("#", "") },
+      ],
       colors: {
         "editor.background": c.bg,
         "editor.foreground": c.ink,
@@ -73,6 +110,12 @@ function defineEditorTheme(monaco: any, t: ThemeDef) {
         "editorWidget.border": c.hairline,
         "editorIndentGuide.background1": c.hairline,
         "editorIndentGuide.activeBackground1": hexToRgba(c.muted, 0.5),
+        "editorBracketHighlight.foreground1": "#" + mix(c.accent, c.ink, 0.2),
+        "editorBracketHighlight.foreground2": "#" + mix(c.ok, c.ink, 0.2),
+        "editorBracketHighlight.foreground3": "#" + mix(c.err, c.ink, 0.2),
+        "editorBracketHighlight.foreground4": "#" + mix(c.accent, c.ink, 0.2),
+        "editorBracketHighlight.foreground5": "#" + mix(c.ok, c.ink, 0.2),
+        "editorBracketHighlight.foreground6": "#" + mix(c.err, c.ink, 0.2),
         "scrollbarSlider.background": hexToRgba(c.muted, 0.3),
         "scrollbarSlider.hoverBackground": hexToRgba(c.muted, 0.45),
       },

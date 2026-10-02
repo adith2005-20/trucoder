@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { api, ApiError, assetUrl } from "../api";
 import { useDocumentTitle } from "../title";
 import { PiArrowCounterClockwise, PiArrowLeft, PiArrowRight, PiArrowSquareOut, PiCheck, PiPushPin, PiRows, PiSidebarSimple } from "react-icons/pi";
@@ -398,64 +397,102 @@ export default function LessonView() {
 
   return (
     <div
-      className={`lesson-page ${zen && codeBlock ? "lesson-page-zen" : ""} ${
-        !codeBlock || zen ? "lesson-page-centered" : ""
+      className={`lesson-page ${codeBlock ? "lesson-page-pw" : ""} ${zen && codeBlock ? "lesson-page-zen" : ""} ${
+        !codeBlock ? "lesson-page-centered" : ""
       } ${rail ? "rail-open" : ""} ${
         /* Content-only + zen centre the reading column, so the rail must not
            push it: the panel narrows to fit the page margin instead (CSS).
            Split mode keeps the one-sided reserve — the editor owns the right. */
-        rail && (!codeBlock || zen) ? "rail-centered" : ""
+        rail && !codeBlock ? "rail-centered" : ""
       } ${railAnim ? "rail-anim" : ""}`}
       ref={pageRef}
     >
       <StickyNotes courseId={courseId} lessonId={lessonId} addTick={stickyTick} />
-      {/* The slim row (course link + lessons/sticky/zen) is a child of the PAGE,
-          not of .lesson-head: sticky only lasts inside its parent's box, so
-          inside the head it scrolled away after ~150px and the lessons/sticky
-          buttons were unreachable without scrolling back up (user catch). */}
-      <div className={`lesson-head-top ${headHidden ? "head-hidden" : ""}`}>
-        <Link to={`/course/${courseId}`} className="back">
-          <PiArrowLeft size={14} /> course
-        </Link>
-        <div className="lesson-head-actions">
-          <button
-            className={`ghost rail-btn ${rail ? "on" : ""}`}
-            onClick={() => setRailOpen(!rail)}
-            title={rail ? "hide lesson list" : "show lesson list"}
-            aria-expanded={rail}
-            aria-controls="lesson-rail"
-          >
-            <PiSidebarSimple size={15} /> lessons
-          </button>
-          <button
-            className="ghost"
-            onClick={() => setStickyTick((t) => t + 1)}
-            title="add sticky note"
-          >
-            <PiPushPin size={15} /> sticky
-          </button>
-          {codeBlock && (
-            <button
-              className="ghost"
-              onClick={toggleZen}
-              title={zen ? "exit zen mode" : "zen mode"}
-            >
-              <PiRows size={15} /> {zen ? "exit" : "zen"}
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="lesson-head">
-        <div className="lesson-head-title-row">
-          <h1 className="lesson-head-title">{p.title}</h1>
+      {codeBlock ? (
+        <div className="pw-head">
+          <Link to={`/course/${courseId}`} className="back" title="back to the course">
+            <PiArrowLeft size={14} /> course
+          </Link>
+          <span className="pw-head-sep">/</span>
+          <h1 className="pw-title" title={p.title}>
+            <span className="pw-title-n">{String(p.lessonIndex + 1).padStart(2, "0")}</span>
+            {p.title}
+          </h1>
+          <span className={`pw-diff diff-${p.difficulty}`}>{p.difficulty}</span>
           {p.progress.solved && (
             <span className="solved-badge">
               <Mascot state="correct" size={12} className="mascot-ok" />
-              {codeBlock ? "solved" : hasGradedBlocks ? "completed" : "read"}
+              solved
             </span>
           )}
+          <div className="pw-head-actions">
+            <button
+              className={`ghost rail-btn ${rail ? "on" : ""}`}
+              onClick={() => setRailOpen(!rail)}
+              title={rail ? "hide lesson list" : "show lesson list"}
+              aria-expanded={rail}
+              aria-controls="lesson-rail"
+            >
+              <PiSidebarSimple size={15} /> lessons
+            </button>
+            <button className="ghost" onClick={() => setStickyTick((t) => t + 1)} title="add sticky note">
+              <PiPushPin size={15} /> sticky
+            </button>
+            <button className={`ghost ${zen ? "on" : ""}`} onClick={toggleZen} title={zen ? "exit zen mode" : "zen mode: just the editor"}>
+              <PiRows size={15} /> {zen ? "exit" : "zen"}
+            </button>
+            <span className="pw-head-div" />
+            {p.prevLesson ? (
+              <Link to={`/course/${courseId}/lessons/${p.prevLesson.id}`} className="pw-step" title={`previous: ${p.prevLesson.title}`}>
+                <PiArrowLeft size={14} />
+              </Link>
+            ) : (
+              <span className="pw-step disabled"><PiArrowLeft size={14} /></span>
+            )}
+            <span className="pw-count">{p.lessonIndex + 1}/{p.lessonCount}</span>
+            {p.nextLesson ? (
+              <Link to={`/course/${courseId}/lessons/${p.nextLesson.id}`} className="pw-step" title={`next: ${p.nextLesson.title}`}>
+                <PiArrowRight size={14} />
+              </Link>
+            ) : (
+              <span className="pw-step disabled"><PiArrowRight size={14} /></span>
+            )}
+          </div>
         </div>
-      </div>
+      ) : (
+        <>
+          <div className={`lesson-head-top ${headHidden ? "head-hidden" : ""}`}>
+            <Link to={`/course/${courseId}`} className="back">
+              <PiArrowLeft size={14} /> course
+            </Link>
+            <div className="lesson-head-actions">
+              <button
+                className={`ghost rail-btn ${rail ? "on" : ""}`}
+                onClick={() => setRailOpen(!rail)}
+                title={rail ? "hide lesson list" : "show lesson list"}
+                aria-expanded={rail}
+                aria-controls="lesson-rail"
+              >
+                <PiSidebarSimple size={15} /> lessons
+              </button>
+              <button className="ghost" onClick={() => setStickyTick((t) => t + 1)} title="add sticky note">
+                <PiPushPin size={15} /> sticky
+              </button>
+            </div>
+          </div>
+          <div className="lesson-head">
+            <div className="lesson-head-title-row">
+              <h1 className="lesson-head-title">{p.title}</h1>
+              {p.progress.solved && (
+                <span className="solved-badge">
+                  <Mascot state="correct" size={12} className="mascot-ok" />
+                  {hasGradedBlocks ? "completed" : "read"}
+                </span>
+              )}
+            </div>
+          </div>
+        </>
+      )}
 
       {rail && (
         <LessonRail
@@ -467,62 +504,29 @@ export default function LessonView() {
       )}
 
       {codeBlock ? (
-        zen ? (
-          <div className="zen-body">
-            <div className="zen-content">
+        <CodeWorkbench
+          key={`${courseId}/${lessonId}/${zen ? "zen" : "wb"}`}
+          courseId={courseId}
+          lessonId={lessonId}
+          block={codeBlock}
+          lastLanguage={p.lastLanguage}
+          lessonSlot={
+            <div className="pw-lesson">
               {flow.map(renderBlock)}
+              {navRow}
             </div>
-            <div className="zen-editor">
-              <CodeWorkbench
-                key={`${courseId}/${lessonId}/zen`}
-                courseId={courseId}
-                lessonId={lessonId}
-                block={codeBlock}
-                lastLanguage={p.lastLanguage}
-                onAccepted={() =>
-                  setLesson((prev) =>
-                    prev
-                      ? { ...prev, progress: { ...prev.progress, solved: true } }
-                      : prev
-                  )
-                }
-              />
-            </div>
-            {navRow}
-          </div>
-        ) : (
-          <PanelGroup
-            direction="horizontal"
-            autoSaveId="trucoder-split-h"
-            className="split-group"
-          >
-            <Panel defaultSize={42} minSize={28} className="lesson-content">
-              <div className="lesson-scroll">
-                {flow.map(renderBlock)}
-                {navRow}
-              </div>
-            </Panel>
-
-            <PanelResizeHandle className="resize-handle" />
-
-            <Panel defaultSize={58} minSize={42} className="workbench">
-              <CodeWorkbench
-                key={`${courseId}/${lessonId}/wb`}
-                courseId={courseId}
-                lessonId={lessonId}
-                block={codeBlock}
-                lastLanguage={p.lastLanguage}
-                onAccepted={() =>
-                  setLesson((prev) =>
-                    prev
-                      ? { ...prev, progress: { ...prev.progress, solved: true } }
-                      : prev
-                  )
-                }
-              />
-            </Panel>
-          </PanelGroup>
-        )
+          }
+          hasLesson={flow.length > 0}
+          nextLesson={p.nextLesson}
+          solved={p.progress.solved}
+          hasAttempted={p.progress.attemptCount > 0}
+          zen={zen}
+          onAccepted={() =>
+            setLesson((prev) =>
+              prev ? { ...prev, progress: { ...prev.progress, solved: true } } : prev
+            )
+          }
+        />
       ) : (
         <div className="zen-body">
           <div className="zen-content">
