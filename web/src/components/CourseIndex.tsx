@@ -90,12 +90,33 @@ export default function CourseIndex() {
             >
               <span className="continue-label">continue</span>
               <span className="continue-copy">
-                <span className="continue-course">{cont.courseTitle}</span>
-                <span className="continue-separator" aria-hidden="true">/</span>
-                <span className="continue-lesson">{cont.lessonTitle}</span>
+                <span className="continue-line">
+                  <span className="continue-course">{cont.courseTitle}</span>
+                  <span className="continue-separator" aria-hidden="true">/</span>
+                  <span className="continue-lesson">{cont.lessonTitle}</span>
+                </span>
+                <span className="continue-meta">
+                  {cont.lessonIndex !== null && (
+                    <span>
+                      lesson {cont.lessonIndex} of {cont.lessonCount}
+                    </span>
+                  )}
+                  {cont.difficulty && <span className={`pw-diff diff-${cont.difficulty}`}>{cont.difficulty}</span>}
+                  {cont.attemptCount > 0 && cont.hasExercise ? (
+                    <span className={cont.lastVerdict && cont.lastVerdict !== "accepted" ? "cont-fail" : ""}>
+                      {cont.attemptCount} {cont.attemptCount === 1 ? "attempt" : "attempts"}
+                      {cont.lastVerdict &&
+                        cont.lastVerdict !== "accepted" &&
+                        ` · last: ${cont.lastVerdict === "wrong" ? "wrong answer" : cont.lastVerdict === "timeout" ? "too slow" : "error"}${cont.publicTotal ? `, ${cont.publicPassed}/${cont.publicTotal} visible passing` : ""}`}
+                    </span>
+                  ) : (
+                    <span>{cont.hasExercise ? "not started" : "reading"}</span>
+                  )}
+                  {cont.hasCode && <span>your code is saved</span>}
+                </span>
               </span>
               <span className="continue-action">
-                resume <PiArrowRight size={15} />
+                {cont.attemptCount > 0 ? "resume" : "start"} <PiArrowRight size={15} />
               </span>
             </Link>
           )}

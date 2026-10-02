@@ -2,6 +2,7 @@ import { Router } from "express";
 import { getCourse, getCourses, getFolders, getSearchIndex } from "../courses/loader";
 import {
   getHiddenCourseIds,
+  getLastSubmission,
   getMostRecentProgress,
   getProgressForLessons,
   userById,
@@ -60,11 +61,23 @@ function continueTargetOf(userId: number, hidden: Set<string>) {
       if (after) target = { id: after.id, title: after.title };
     }
     if (target) {
+      const lesson = c.lessons.find((l) => l.id === target.id);
+      const row = progress.get(target.id);
+      const last = row?.attempt_count ? getLastSubmission(userId, c.id, target.id) : null;
       return {
         courseId: c.id,
         courseTitle: c.title,
         lessonId: target.id,
         lessonTitle: target.title,
+        difficulty: lesson?.difficulty ?? null,
+        lessonIndex: lesson ? c.lessons.indexOf(lesson) + 1 : null,
+        lessonCount: c.lessons.length,
+        hasExercise: lesson?.hasExercise ?? false,
+        attemptCount: row?.attempt_count ?? 0,
+        hasCode: Boolean(row?.last_code),
+        lastVerdict: last?.verdict ?? null,
+        publicPassed: last?.public_passed ?? null,
+        publicTotal: last?.public_total ?? null,
       };
     }
   }
@@ -166,6 +179,7 @@ coursesRouter.get("/:courseId", (req, res) => {
       hasExercise: l.hasExercise,
       solved: Boolean(p?.solved),
       attemptCount: p?.attempt_count ?? 0,
+      lastAttemptAt: p?.last_attempt_at ?? null,
     };
   });
 

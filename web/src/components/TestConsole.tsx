@@ -14,6 +14,92 @@ import { fmt, paramNames } from "./ProblemPane";
 
 export type ConsoleTab = "tests" | "result";
 
+export interface AcceptStats {
+  timeSec: number;
+  attempts: number;
+  hints: number;
+  hintTotal: number;
+  peeked: boolean;
+  ms?: number;
+  /** Previous best solve time on this lesson (seconds), if any. */
+  prevBest: number | null;
+  isBest: boolean;
+  /** Interview mode countdown budget (seconds), when it was on. */
+  limitSec: number | null;
+}
+
+const clock = (t: number) => {
+  const a = Math.abs(Math.round(t));
+  return `${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}`;
+};
+export const fmtMs = (ms: number) => (ms < 0.1 ? "<0.1 ms" : ms < 10 ? `${ms.toFixed(1)} ms` : `${Math.round(ms)} ms`);
+
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "ok" | "err" }) {
+  return (
+    <div className="tc-stat">
+      <span className="tc-stat-label">{label}</span>
+      <span className={`tc-stat-value ${tone ?? ""}`}>{value}</span>
+      {sub && <span className="tc-stat-sub">{sub}</span>}
+    </div>
+  );
+}
+
+function AcceptCard({ stats, nextLesson, courseId, privateTotal, privatePassed }: {
+  stats: AcceptStats;
+  nextLesson: { id: string; title: string } | null;
+  courseId: string;
+  privateTotal: number;
+  privatePassed: number;
+}) {
+  const delta = stats.prevBest !== null ? stats.timeSec - stats.prevBest : null;
+  const budget = stats.limitSec;
+  return (
+    <div className="tc-accept">
+      <div className="tc-accept-head">
+        <Mascot state="correct" size={18} className="mascot-ok" />
+        <span className="tc-verdict ok">Accepted</span>
+        {stats.isBest && stats.prevBest !== null && <span className="tc-pill best">new best</span>}
+        {stats.limitSec !== null && (
+          <span className={`tc-pill ${stats.timeSec <= stats.limitSec ? "best" : "over"}`}>
+            interview · {stats.timeSec <= stats.limitSec ? "inside the clock" : "over time"}
+          </span>
+        )}
+        {nextLesson && (
+          <Link to={`/course/${courseId}/lessons/${nextLesson.id}`} className="tc-next" title={nextLesson.title}>
+            next lesson <PiArrowRight size={13} />
+          </Link>
+        )}
+      </div>
+      <div className="tc-stats">
+        <Stat
+          label="time"
+          value={clock(stats.timeSec)}
+          sub={
+            delta === null
+              ? "first solve"
+              : delta < 0
+                ? `${clock(delta)} faster than your best`
+                : delta === 0
+                  ? "matches your best"
+                  : `${clock(delta)} slower than your best`
+          }
+          tone={delta !== null && delta < 0 ? "ok" : undefined}
+        />
+        <Stat label="attempts" value={String(stats.attempts)} sub={stats.attempts === 1 ? "first try" : `${stats.attempts - 1} wrong before this`} />
+        <Stat
+          label="hints"
+          value={stats.hintTotal ? `${stats.hints}/${stats.hintTotal}` : "none"}
+          sub={stats.peeked ? "solution viewed" : stats.hints === 0 ? "unaided" : undefined}
+          tone={stats.peeked ? "err" : undefined}
+        />
+        {stats.ms !== undefined && <Stat label="slowest case" value={fmtMs(stats.ms)} sub="solve() only, every test" />}
+        {privateTotal > 0 && <Stat label="hidden tests" value={`${privatePassed}/${privateTotal}`} />}
+        {budget !== null && <Stat label="budget" value={clock(budget)} />}
+      </div>
+    </div>
+  );
+}
+
 const CUSTOM = -1;
 
 function CaseChip({
@@ -59,6 +145,8 @@ export default function TestConsole({
   nextLesson,
   courseId,
   custom,
+  stats,
+  sheet,
 }: {
   block: CodeBlock;
   lang: Lang;
@@ -72,6 +160,10 @@ export default function TestConsole({
   error: string;
   nextLesson: { id: string; title: string } | null;
   courseId: string;
+  /** Present on an accepted submit: the stats card replaces the verdict row. */
+  stats?: AcceptStats | null;
+  /** Phone bottom sheet: the collapse chevron closes the sheet. */
+  sheet?: boolean;
   /** Custom case plumbing (function exercises only). */
   custom?: {
     args: string;
@@ -119,7 +211,7 @@ export default function TestConsole({
       ];
 
   return (
-    <div className={`tc ${open ? "open" : "collapsed"}`}>
+    <div className={`tc ${open ? "open" : "collapsed"} ${sheet ? "as-sheet" : ""}`}>
       <div className="tc-head">
         <div className="tc-tabs" role="tablist">
           {tabs.map((t) => (
@@ -266,6 +358,7 @@ export default function TestConsole({
                   onSel={setResSel}
                   nextLesson={nextLesson}
                   courseId={courseId}
+                  stats={stats ?? null}
                 />
               )}
             </>
@@ -285,7 +378,9 @@ function ResultBody({
   onSel,
   nextLesson,
   courseId,
+  stats,
 }: {
+  stats: AcceptStats | null;
   block: CodeBlock;
   lang: Lang;
   result: RunResult | SubmitResult;
@@ -324,6 +419,9 @@ function ResultBody({
 
   return (
     <div className="tc-result">
+      {stats && submit ? (
+        <AcceptCard stats={stats} nextLesson={nextLesson} courseId={courseId} privateTotal={submit.privateTotal} privatePassed={submit.privatePassed} />
+      ) : (
       <div className="tc-verdict-row">
         <Mascot state={tone === "ok" ? "correct" : "wrong"} size={16} className={tone === "ok" ? "mascot-ok" : ""} />
         <span className={`tc-verdict ${tone}`}>{title}</span>
@@ -334,6 +432,7 @@ function ResultBody({
           </Link>
         )}
       </div>
+      )}
 
       {submit?.verdict === "timeout" && (
         <div className="tc-banner err">
@@ -359,7 +458,10 @@ function ResultBody({
 
       {t && block.mode !== "module" && (
         <div className="tc-case">
-          <div className="tc-case-name">{t.name}</div>
+          <div className="tc-case-name">
+            {t.name}
+            {t.ms !== undefined && <span className="tc-case-ms">{fmtMs(t.ms)}</span>}
+          </div>
           {input &&
             input.args.map((a, j) => (
               <Io key={j} label={names[j]}>

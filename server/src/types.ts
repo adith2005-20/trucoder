@@ -6,11 +6,15 @@ export interface TestResult {
   expected?: string;
   actual?: string;
   error?: string;
+  /** solve() wall time for this case (driver-measured, excludes compile/startup). */
+  ms?: number;
 }
 
 export interface RunResult {
   publicTests: TestResult[];
   compileError?: string;
+  /** Slowest single case, in ms. */
+  slowestMs?: number;
   /** Infrastructure failure (docker/image/daemon) — not the learner's fault. */
   sandboxError?: string;
 }
@@ -43,6 +47,8 @@ export interface SubmitResult {
   privateTotal: number;
   compileError?: string;
   error?: string;
+  /** Slowest single case across public + hidden tests, in ms. */
+  slowestMs?: number;
   /** Infrastructure failure (docker/image/daemon) — not the learner's fault. */
   sandboxError?: string;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { provideLessonCtx } from "../lessonContext";
 import { api, ApiError, assetUrl } from "../api";
 import { useDocumentTitle } from "../title";
 import { PiArrowCounterClockwise, PiArrowLeft, PiArrowRight, PiArrowSquareOut, PiCheck, PiPushPin, PiRows, PiSidebarSimple } from "react-icons/pi";
@@ -28,6 +29,7 @@ const LANGS: { id: Lang; label: string }[] = [
 
 export default function LessonView() {
   const { courseId = "", lessonId = "" } = useParams();
+  const navigate = useNavigate();
   const [lesson, setLesson] = useState<Lesson | null>(null);
   useDocumentTitle(lesson?.title);
   const [error, setError] = useState("");
@@ -69,6 +71,7 @@ export default function LessonView() {
   // NOTE: these hooks MUST stay above the early returns (rules of hooks).
   const autoMarked = useRef(false);
   const pageRef = useRef<HTMLDivElement | null>(null);
+  const toggleZenRef = useRef<() => void>(() => {});
 
   // A route change to another lesson keeps this component (and its scroll
   // containers) mounted, so the new lesson opened at the OLD scroll offset —
@@ -153,6 +156,18 @@ export default function LessonView() {
     return () => window.removeEventListener("scroll", onScroll, { capture: true });
   }, []);
 
+  // Shortcuts/palette (see App): prev/next work for every lesson, zen only
+  // where there is an editor. The nav links are read off the loaded lesson.
+  useEffect(() => {
+    if (!lesson) return;
+    const hasCode = lesson.blocks.some((b) => b.type === "code");
+    return provideLessonCtx({
+      prevLesson: lesson.prevLesson ? () => navigate(`/course/${courseId}/lessons/${lesson.prevLesson!.id}`) : undefined,
+      nextLesson: lesson.nextLesson ? () => navigate(`/course/${courseId}/lessons/${lesson.nextLesson!.id}`) : undefined,
+      toggleZen: hasCode ? () => toggleZenRef.current() : undefined,
+    });
+  }, [lesson, courseId, navigate]);
+
   if (error) return <div className="center error">{error}</div>;
   if (!lesson) return <Loader />;
   const p = lesson;
@@ -164,6 +179,7 @@ export default function LessonView() {
     codeBlock !== undefined ||
     p.blocks.some((b) => b.type === "mcq" || b.type === "mscq");
 
+  toggleZenRef.current = toggleZen;
   function toggleZen() {
     setZen((z) => {
       const n = !z;
@@ -521,6 +537,14 @@ export default function LessonView() {
           solved={p.progress.solved}
           hasAttempted={p.progress.attemptCount > 0}
           zen={zen}
+          meta={{
+            title: p.title,
+            difficulty: p.difficulty,
+            tags: p.tags,
+            index: p.lessonIndex + 1,
+            count: p.lessonCount,
+            solved: p.progress.solved,
+          }}
           onAccepted={() =>
             setLesson((prev) =>
               prev ? { ...prev, progress: { ...prev.progress, solved: true } } : prev

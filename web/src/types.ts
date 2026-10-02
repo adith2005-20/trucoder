@@ -42,6 +42,16 @@ export interface ContinueTarget {
   courseTitle: string;
   lessonId: string;
   lessonTitle: string;
+  difficulty: Difficulty | null;
+  lessonIndex: number | null;
+  lessonCount: number;
+  hasExercise: boolean;
+  attemptCount: number;
+  /** The learner has saved code for this lesson. */
+  hasCode: boolean;
+  lastVerdict: "accepted" | "wrong" | "error" | "timeout" | null;
+  publicPassed: number | null;
+  publicTotal: number | null;
 }
 
 export interface LessonMeta {
@@ -53,6 +63,8 @@ export interface LessonMeta {
   hasExercise: boolean;
   solved: boolean;
   attemptCount: number;
+  /** ISO timestamp of the last run/submit, or null if never attempted. */
+  lastAttemptAt: string | null;
 }
 
 export interface CourseDetail {
@@ -166,6 +178,8 @@ export interface Lesson {
 export interface TestResult {
   name: string;
   passed: boolean;
+  /** solve() wall time for this case in ms (driver-measured). */
+  ms?: number;
   expected?: string;
   actual?: string;
   error?: string;
@@ -173,6 +187,7 @@ export interface TestResult {
 
 export interface RunResult {
   publicTests: TestResult[];
+  slowestMs?: number;
   compileError?: string;
   /** Module exercises: the test suite's stdout (output preview). */
   output?: string;
@@ -189,6 +204,7 @@ export interface CustomTestResult {
 
 export interface SubmitResult {
   verdict: "accepted" | "wrong" | "error" | "timeout";
+  slowestMs?: number;
   publicTests: TestResult[];
   privatePassed: number;
   privateTotal: number;

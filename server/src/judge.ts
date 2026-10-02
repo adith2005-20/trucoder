@@ -1,5 +1,7 @@
 import { runInSandbox, runModuleInSandbox, type SandboxResult } from "./sandbox";
 import { TRU_SENTINEL } from "./util/harness";
+
+const TIME_SENTINEL = "@TRUT@";
 import type { CodeBlock, Lang, TestCase } from "./courses/types";
 import type {
   ModuleRunResult,
@@ -54,6 +56,13 @@ function parseResults(stdout: string, tests: TestCase[]): TestResult[] {
   const results: TestResult[] = [];
   for (const raw of stdout.split("\n")) {
     const line = raw.trim();
+    // Drivers emit "@TRUT@<ms>" right after a successful result line.
+    if (line.startsWith(TIME_SENTINEL)) {
+      const ms = parseFloat(line.slice(TIME_SENTINEL.length));
+      const last = results[results.length - 1];
+      if (last && Number.isFinite(ms)) last.ms = ms;
+      continue;
+    }
     if (!line.startsWith(TRU_SENTINEL)) continue;
     results.push(resultFromLine(line.slice(TRU_SENTINEL.length).trim(), tests[results.length] ?? { name: "test", args: [], expected: "" }));
   }
@@ -133,6 +142,12 @@ async function runBatch(
   }
 }
 
+/** Slowest per-case solve() time, rounded to 0.1ms; undefined when no case reported one. */
+function slowestOf(results: TestResult[]): number | undefined {
+  const ms = results.map((r) => r.ms).filter((m): m is number => typeof m === "number");
+  return ms.length ? Math.round(Math.max(...ms) * 10) / 10 : undefined;
+}
+
 export async function runPublic(
   block: CodeBlock,
   lang: Lang,
@@ -147,7 +162,7 @@ export async function runPublic(
   if (sandboxError) return { publicTests: [], sandboxError };
   const compileError = results.find((r) => r.error?.startsWith("compile error"))
     ?.error;
-  return { publicTests: results, compileError };
+  return { publicTests: results, compileError, slowestMs: slowestOf(results) };
 }
 
 export async function submit(
@@ -204,6 +219,7 @@ export async function submit(
     privateTotal: privateTests.length,
     compileError,
     error: compileError || runtimeError || (timedOut ? "time limit exceeded" : undefined),
+    slowestMs: slowestOf(results),
   };
 }
 

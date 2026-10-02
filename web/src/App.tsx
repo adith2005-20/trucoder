@@ -14,7 +14,15 @@ import CommandPalette from "./components/CommandPalette";
 import ThemeSelector from "./components/ThemeSelector";
 import AdminDashboard from "./components/AdminDashboard";
 import {
+  PiArrowLeft,
+  PiArrowRight,
   PiBookOpen,
+  PiLightbulb,
+  PiPlay,
+  PiRows,
+  PiTerminal,
+  PiTimer,
+  PiUploadSimple,
   PiFileText,
   PiFolderSimple,
   PiGearSix,
@@ -29,6 +37,7 @@ import {
   type Command,
 } from "./commands";
 import { registerShortcut, useShortcuts } from "./shortcuts";
+import { lessonCtx } from "./lessonContext";
 import { THEMES, useTheme } from "./theme";
 import type {
   CourseSummary,
@@ -276,6 +285,61 @@ export default function App() {
       setThemePopOpen((o) => !o);
       setPaletteOpen(false);
     },
+  });
+  // ---- lesson-page shortcuts + palette commands. Registered once; every
+  // handler resolves lessonCtx() at call time, so they are inert elsewhere.
+  const lessonKeys: [string, string, string, keyof NonNullable<ReturnType<typeof lessonCtx>>][] = [
+    ["lesson-zen", "⌘+\\", "Toggle zen mode", "toggleZen"],
+    ["lesson-console", "⌘+'", "Show or hide the test console", "toggleConsole"],
+    ["lesson-tab", "⌘+J", "Next problem tab (problem, lesson, hints, ...)", "cycleTab"],
+    ["lesson-hint", "⌘+⇧+H", "Reveal the next hint", "revealHint"],
+    ["lesson-prev", "⌘+Alt+ArrowLeft", "Previous lesson", "prevLesson"],
+    ["lesson-next", "⌘+Alt+ArrowRight", "Next lesson", "nextLesson"],
+  ];
+  for (const [id, keys, description, fn] of lessonKeys) {
+    registerShortcut({
+      id,
+      keys,
+      description,
+      when: () => !!lessonCtx()?.[fn],
+      run: () => (lessonCtx()?.[fn] as (() => void) | undefined)?.(),
+    });
+  }
+  // Course page filters (the page reads them from the URL). Only offered
+  // while a course page is open.
+  const onCoursePage = () => /^\/course\/[^/]+\/?$/.test(window.location.pathname);
+  const filterTo = (qs: string) => navigate({ pathname: window.location.pathname, search: qs });
+  registerCommandSection({
+    title: "This course",
+    commands: [
+      ["f-todo", "Show unsolved lessons", "todo remaining filter", "?status=todo"],
+      ["f-solved", "Show solved lessons", "done complete filter", "?status=solved"],
+      ["f-easy", "Show easy lessons", "filter difficulty", "?diff=easy"],
+      ["f-medium", "Show medium lessons", "filter difficulty", "?diff=medium"],
+      ["f-hard", "Show hard lessons", "filter difficulty", "?diff=hard"],
+      ["f-recent", "Sort lessons by last attempt", "recent history", "?sort=recent"],
+      ["f-clear", "Clear lesson filters", "reset all", ""],
+    ].map(([id, display, alias, qs]) => ({
+      id,
+      display,
+      alias,
+      icon: <PiBookOpen />,
+      available: onCoursePage,
+      run: () => filterTo(qs),
+    })),
+  });
+  registerCommandSection({
+    title: "Lesson",
+    commands: [
+      { id: "l-run", display: "Run visible tests", alias: "run test", icon: <PiPlay />, hint: <span className="cmd-hint-muted">⌘↵</span>, available: () => !!lessonCtx()?.run, run: () => lessonCtx()?.run?.() },
+      { id: "l-submit", display: "Submit solution", alias: "submit judge", icon: <PiUploadSimple />, hint: <span className="cmd-hint-muted">⇧⌘↵</span>, available: () => !!lessonCtx()?.submit, run: () => lessonCtx()?.submit?.() },
+      { id: "l-zen", display: "Toggle zen mode", alias: "focus distraction", icon: <PiRows />, hint: <span className="cmd-hint-muted">⌘\</span>, available: () => !!lessonCtx()?.toggleZen, run: () => lessonCtx()?.toggleZen?.() },
+      { id: "l-console", display: "Show or hide the test console", alias: "results testcases", icon: <PiTerminal />, hint: <span className="cmd-hint-muted">⌘'</span>, available: () => !!lessonCtx()?.toggleConsole, run: () => lessonCtx()?.toggleConsole?.() },
+      { id: "l-hint", display: "Reveal the next hint", alias: "help stuck", icon: <PiLightbulb />, hint: <span className="cmd-hint-muted">⌘⇧H</span>, available: () => !!lessonCtx()?.revealHint, run: () => lessonCtx()?.revealHint?.() },
+      { id: "l-interview", display: "Toggle interview mode (timer, no hints)", alias: "timed mock countdown", icon: <PiTimer />, active: () => !!lessonCtx()?.interviewOn?.(), available: () => !!lessonCtx()?.toggleInterview, run: () => lessonCtx()?.toggleInterview?.() },
+      { id: "l-next", display: "Next lesson", alias: "forward", icon: <PiArrowRight />, hint: <span className="cmd-hint-muted">⌘⌥→</span>, available: () => !!lessonCtx()?.nextLesson, run: () => lessonCtx()?.nextLesson?.() },
+      { id: "l-prev", display: "Previous lesson", alias: "back", icon: <PiArrowLeft />, hint: <span className="cmd-hint-muted">⌘⌥←</span>, available: () => !!lessonCtx()?.prevLesson, run: () => lessonCtx()?.prevLesson?.() },
+    ],
   });
   useShortcuts();
 

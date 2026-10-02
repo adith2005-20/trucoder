@@ -452,6 +452,24 @@ export function deleteStickyNote(
 
 // ---- continue-where-you-left-off ----
 /** The course + lesson of the user's most recently touched progress row. */
+/** Latest submission for a lesson (verdict + visible-test tally), or null. */
+export function getLastSubmission(
+  userId: number,
+  courseId: string,
+  lessonId: string
+): { verdict: string; public_passed: number; public_total: number } | null {
+  const row = db
+    .prepare(
+      `SELECT verdict, public_passed, public_total FROM submissions
+       WHERE user_id = ? AND course_id = ? AND lesson_id = ?
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(userId, courseId, lessonId) as
+    | { verdict: string; public_passed: number; public_total: number }
+    | undefined;
+  return row ?? null;
+}
+
 export function getMostRecentProgress(
   userId: number
 ): { course_id: string; lesson_id: string } | null {

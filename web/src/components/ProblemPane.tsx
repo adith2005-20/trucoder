@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { PiEye, PiEyeSlash, PiLightbulb } from "react-icons/pi";
+import type { ReactNode } from "react";
+import { PiEye, PiEyeSlash, PiLightbulb, PiLock } from "react-icons/pi";
 import type { CodeBlock, Lang } from "../types";
 import Markdown from "./Markdown";
 
@@ -10,6 +10,8 @@ export interface PaneTabDef {
   label: string;
   /** small count/dot shown next to the label */
   badge?: string;
+  /** Interview mode: the tab is shown but closed. */
+  locked?: boolean;
 }
 
 /** Tab shell for the left pane: Problem · Lesson · Hints · Solution · Attempts. */
@@ -33,7 +35,7 @@ export function PaneTabs({
           onClick={() => onTab(t.id)}
         >
           {t.label}
-          {t.badge && <span className="pw-tab-badge">{t.badge}</span>}
+          {t.locked ? <PiLock size={11} className="pw-tab-lock" /> : t.badge && <span className="pw-tab-badge">{t.badge}</span>}
         </button>
       ))}
     </div>
@@ -63,7 +65,8 @@ export function paramNames(sig: string | undefined, n: number): string[] {
   const names = params.map((p) => {
     // python/ts: `name: type` or `name=default`; java/cpp: `type name`
     const head = p.split("=")[0].trim();
-    const colon = head.split(":")[0].trim();
+    // `name: type` (python/ts) but never the `::` of std::vector<int> nums
+    const colon = head.replace(/::/g, "\u0000").split(":")[0].replace(/\u0000/g, "::").trim();
     const last = colon.split(/\s+/).pop() ?? "";
     return last.replace(/[&*]/g, "");
   });
@@ -72,20 +75,46 @@ export function paramNames(sig: string | undefined, n: number): string[] {
 
 export const fmt = (v: unknown) => (typeof v === "string" ? JSON.stringify(v) : JSON.stringify(v));
 
+export interface ProblemMeta {
+  title: string;
+  difficulty: string;
+  tags: string[];
+  index: number;
+  count: number;
+  solved: boolean;
+}
+
 export function ProblemTab({
   block,
   lang,
   onGoLesson,
   hasLesson,
+  meta,
 }: {
   block: CodeBlock;
   lang: Lang;
   onGoLesson: () => void;
   hasLesson: boolean;
+  meta: ProblemMeta;
 }) {
   const sig = block.signature[lang];
   return (
     <div className="pw-problem">
+      <header className="pw-problem-head">
+        <div className="pw-problem-meta">
+          <span className="pw-problem-n">{String(meta.index).padStart(2, "0")}</span>
+          <span className={`pw-diff diff-${meta.difficulty}`}>{meta.difficulty}</span>
+          {meta.solved && <span className="pw-problem-solved">solved</span>}
+        </div>
+        <h2 className="pw-problem-title">{meta.title}</h2>
+        {meta.tags.length > 0 && (
+          <div className="pw-problem-tags">
+            {meta.tags.map((t) => (
+              <span key={t}>{t}</span>
+            ))}
+          </div>
+        )}
+      </header>
       <div className="pw-statement">
         <Markdown>{block.task}</Markdown>
       </div>
@@ -127,8 +156,8 @@ export function ProblemTab({
       )}
       <div className="pw-limits">
         <span>time limit {block.timeLimitMs >= 1000 ? `${block.timeLimitMs / 1000}s` : `${block.timeLimitMs}ms`}</span>
-        <span>·</span>
-        <span>hidden tests run on submit</span>
+        {block.mode !== "module" && <span>·</span>}
+        {block.mode !== "module" && <span>hidden tests run on submit</span>}
         {hasLesson && (
           <>
             <span>·</span>
@@ -143,8 +172,16 @@ export function ProblemTab({
 }
 
 /** Hints reveal one at a time — peeking at hint 3 should be a choice. */
-export function HintsTab({ hints }: { hints: string[] }) {
-  const [shown, setShown] = useState(0);
+export function HintsTab({
+  hints,
+  shown,
+  onShown,
+}: {
+  hints: string[];
+  shown: number;
+  onShown: (n: number) => void;
+}) {
+  const setShown = (f: (n: number) => number) => onShown(f(shown));
   return (
     <div className="pw-hints">
       {hints.slice(0, shown).map((h, i) => (
@@ -216,4 +253,16 @@ export function SolutionTab({
 
 export function PaneBody({ children }: { children: ReactNode }) {
   return <div className="pw-pane-body">{children}</div>;
+}
+
+export function LockedTab({ what, onLeave }: { what: string; onLeave: () => void }) {
+  return (
+    <div className="pw-spoiler">
+      <PiLock size={22} />
+      <p>{what} are closed while interview mode is on. That is the point: you get the problem, a clock and nothing else.</p>
+      <button className="pw-reveal" onClick={onLeave}>
+        leave interview mode
+      </button>
+    </div>
+  );
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import confetti from "canvas-confetti";
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
-import { PiArrowCounterClockwise, PiPlay, PiUploadSimple } from "react-icons/pi";
+import { PiArrowCounterClockwise, PiBookOpen, PiCaretUp, PiCode, PiPlay, PiTimer, PiUploadSimple } from "react-icons/pi";
+import { provideLessonCtx } from "../lessonContext";
 import { api, ApiError } from "../api";
 import { diffLines } from "../diff";
 import type { CodeBlock, CustomTestResult, Lang, RunResult, SubmissionSummary, SubmitResult } from "../types";
@@ -9,8 +10,8 @@ import AttemptsTab from "./AttemptsTab";
 import CodeEditor from "./CodeEditor";
 import Markdown from "./Markdown";
 import Mascot from "./Mascot";
-import { HintsTab, PaneTabs, ProblemTab, SolutionTab, type PaneTab, type PaneTabDef } from "./ProblemPane";
-import TestConsole, { type ConsoleTab } from "./TestConsole";
+import { HintsTab, LockedTab, PaneTabs, ProblemTab, SolutionTab, type PaneTab, type PaneTabDef, type ProblemMeta } from "./ProblemPane";
+import TestConsole, { type AcceptStats, type ConsoleTab } from "./TestConsole";
 
 /** A quiet, tasteful celebration: theme-colored confetti from the bottom.
  *  Respects prefers-reduced-motion — no confetti there. */
@@ -49,6 +50,31 @@ function useNarrow() {
   return narrow;
 }
 
+const INTERVIEW_MIN: Record<string, number> = { beginner: 15, easy: 20, medium: 35, hard: 45 };
+
+const lsGet = (k: string): string | null => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const lsSet = (k: string, v: string | null) => {
+  try {
+    if (v === null) localStorage.removeItem(k);
+    else localStorage.setItem(k, v);
+  } catch {
+    /* storage unavailable — the feature just does not persist */
+  }
+};
+
+export const fmtClock = (total: number) => {
+  const t = Math.abs(Math.round(total));
+  const m = Math.floor(t / 60);
+  const sec = t % 60;
+  return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+};
+
 const isMac = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform);
 const MOD = isMac ? "⌘" : "Ctrl";
 
@@ -64,6 +90,7 @@ export default function CodeWorkbench({
   solved,
   hasAttempted,
   zen,
+  meta,
 }: {
   courseId: string;
   lessonId: string;
@@ -78,6 +105,7 @@ export default function CodeWorkbench({
   hasAttempted: boolean;
   /** Zen: the problem pane folds away and the editor takes the page. */
   zen: boolean;
+  meta: ProblemMeta;
 }) {
   const isModule = block.mode === "module";
   const moduleLang = block.module?.language ?? "javascript";
@@ -105,6 +133,20 @@ export default function CodeWorkbench({
   // Zen: the problem is a strip above the editor; a tab click unfolds it.
   const [zenOpen, setZenOpen] = useState(false);
   const consolePanel = useRef<ImperativePanelHandle>(null);
+  // Phone layout: read the problem OR write code; results ride in a bottom sheet.
+  const [mView, setMView] = useState<"read" | "code">("read");
+  const [sheetOpen, setSheetOpen] = useState(false);
+
+  // ---- solve clock + interview mode ----
+  const timerKey = `tc:timer:${courseId}:${lessonId}`;
+  const [sec, setSec] = useState(0);
+  const secRef = useRef(0);
+  const [clockStopped, setClockStopped] = useState(false);
+  const [interview, setInterview] = useState(() => lsGet("tc:interview") === "1");
+  const [hintsShown, setHintsShown] = useState(0);
+  const peeked = useRef(false);
+  const [stats, setStats] = useState<AcceptStats | null>(null);
+  const limitSec = (INTERVIEW_MIN[meta.difficulty] ?? 30) * 60;
   const narrow = useNarrow();
   const byLang = useRef<Partial<Record<string, string>>>({});
 
@@ -165,6 +207,50 @@ export default function CodeWorkbench({
           selectedSubmission.code
         )
       : null;
+
+  useEffect(() => {
+    const saved = parseInt(lsGet(timerKey) ?? "0", 10) || 0;
+    setSec(saved);
+    secRef.current = saved;
+    setClockStopped(false);
+    setHintsShown(0);
+    peeked.current = false;
+    setStats(null);
+    setMView("read");
+    setSheetOpen(false);
+  }, [timerKey]);
+
+  // The clock ticks while this page is visible and stops once you are accepted.
+  useEffect(() => {
+    if (clockStopped) return;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      secRef.current += 1;
+      setSec(secRef.current);
+      if (secRef.current % 5 === 0) lsSet(timerKey, String(secRef.current));
+    }, 1000);
+    return () => {
+      clearInterval(id);
+      lsSet(timerKey, String(secRef.current));
+    };
+  }, [timerKey, clockStopped]);
+
+  function toggleInterview() {
+    setInterview((on) => {
+      const next = !on;
+      lsSet("tc:interview", next ? "1" : "0");
+      if (next) {
+        // a clean clock for a mock: restart it, close the locked tabs
+        secRef.current = 0;
+        setSec(0);
+        lsSet(timerKey, "0");
+        setClockStopped(false);
+        setPaneTab((t) => (t === "hints" || t === "solution" ? "problem" : t));
+        setZenOpen(false);
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     setPaneTab("problem");
@@ -246,6 +332,7 @@ export default function CodeWorkbench({
   function showConsole(tab: ConsoleTab) {
     setConsoleTab(tab);
     setConsoleOpen(true);
+    setSheetOpen(true);
     consolePanel.current?.expand();
   }
 
@@ -272,11 +359,50 @@ export default function CodeWorkbench({
     showConsole("result");
     try {
       const res = await api.submit(courseId, lessonId, activeLang, code);
-      setSubmit(res);
-      setHistory(null); // the attempts tab refetches with the new row
       if (res.verdict === "accepted") {
+        const timeSec = secRef.current;
+        setClockStopped(true);
+        lsSet(timerKey, null);
+        // attempts = submissions since the previous accepted one, this one included
+        let attempts = 1;
+        try {
+          const r = await api.submissions(courseId, lessonId);
+          setHistory(r.submissions);
+          attempts = 0;
+          for (let i = 0; i < r.submissions.length; i++) {
+            if (i > 0 && r.submissions[i].verdict === "accepted") break;
+            attempts++;
+          }
+          attempts = Math.max(attempts, 1);
+        } catch {
+          setHistory(null);
+        }
+        const bestKey = `tc:best:${courseId}:${lessonId}`;
+        let prevBest: number | null = null;
+        try {
+          prevBest = JSON.parse(lsGet(bestKey) ?? "null")?.sec ?? null;
+        } catch {
+          prevBest = null;
+        }
+        const isBest = prevBest === null || timeSec < prevBest;
+        if (isBest) lsSet(bestKey, JSON.stringify({ sec: timeSec }));
+        setStats({
+          timeSec,
+          attempts,
+          hints: hintsShown,
+          hintTotal: block.hints.length,
+          peeked: peeked.current,
+          ms: res.slowestMs,
+          prevBest,
+          isBest,
+          limitSec: interview ? limitSec : null,
+        });
+        setSubmit(res);
         onAccepted();
         celebrate();
+      } else {
+        setSubmit(res);
+        setHistory(null); // the attempts tab refetches with the new row
       }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "submit failed");
@@ -301,6 +427,7 @@ export default function CodeWorkbench({
   }
 
   async function revealSolution() {
+    peeked.current = true;
     setSolutionOpen(true);
     if (solution) return;
     setSolutionLoading(true);
@@ -340,8 +467,8 @@ export default function CodeWorkbench({
   const tabs: PaneTabDef[] = [
     { id: "problem", label: "Problem" },
     ...(hasLesson ? [{ id: "lesson" as const, label: "Lesson" }] : []),
-    ...(block.hints.length ? [{ id: "hints" as const, label: "Hints", badge: String(block.hints.length) }] : []),
-    { id: "solution", label: "Solution" },
+    ...(block.hints.length ? [{ id: "hints" as const, label: "Hints", badge: String(block.hints.length), locked: interview }] : []),
+    { id: "solution", label: "Solution", locked: interview },
     ...(!isModule ? [{ id: "attempts" as const, label: "Attempts", badge: history?.length ? String(history.length) : undefined }] : []),
   ];
 
@@ -350,9 +477,15 @@ export default function CodeWorkbench({
       case "lesson":
         return lessonSlot;
       case "hints":
-        return <HintsTab hints={block.hints} />;
+        return interview ? (
+          <LockedTab what="hints" onLeave={toggleInterview} />
+        ) : (
+          <HintsTab hints={block.hints} shown={hintsShown} onShown={setHintsShown} />
+        );
       case "solution":
-        return (
+        return interview ? (
+          <LockedTab what="solutions" onLeave={toggleInterview} />
+        ) : (
           <SolutionTab
             lang={activeLang}
             solution={solution}
@@ -387,6 +520,7 @@ export default function CodeWorkbench({
             lang={activeLang}
             hasLesson={hasLesson}
             onGoLesson={() => setPaneTab("lesson")}
+            meta={{ ...meta, solved }}
           />
         );
     }
@@ -399,9 +533,50 @@ export default function CodeWorkbench({
     </div>
   );
 
+  // ---- keyboard / palette hooks (resolved by App at call time) ----
+  useEffect(() =>
+    provideLessonCtx({
+      run: isModule ? undefined : doRun,
+      submit: doSubmit,
+      toggleConsole: () => {
+        if (narrow) setSheetOpen((o) => !o);
+        else if (consoleOpen) consolePanel.current?.collapse();
+        else consolePanel.current?.expand();
+        if (!narrow) setConsoleOpen(!consoleOpen);
+      },
+      cycleTab: () => {
+        const open = tabs.filter((t) => !t.locked);
+        const i = open.findIndex((t) => t.id === paneTab);
+        const next = open[(i + 1) % open.length].id;
+        setPaneTab(next);
+        if (zen) setZenOpen(true);
+        setMView("read");
+      },
+      revealHint: () => {
+        if (interview || !block.hints.length) return;
+        setPaneTab("hints");
+        if (zen) setZenOpen(true);
+        setMView("read");
+        setHintsShown((n) => Math.min(n + 1, block.hints.length));
+      },
+      toggleInterview,
+      interviewOn: () => interview,
+    })
+  );
+
   // ---- right pane ----
   const langs = LANGS.filter((l) => block.starterCode[l.id]);
-  const toolbar = (
+  const remaining = limitSec - sec;
+  const clock = (
+    <span
+      className={`pw-clock ${interview ? "interview" : ""} ${interview && remaining <= 0 ? "over" : interview && remaining < limitSec * 0.2 ? "low" : ""} ${clockStopped ? "stopped" : ""}`}
+      title={interview ? `interview mode · ${limitSec / 60} min for ${meta.difficulty}` : "time on this problem"}
+    >
+      <PiTimer size={13} />
+      {interview ? (remaining >= 0 ? fmtClock(remaining) : `+${fmtClock(remaining)}`) : fmtClock(sec)}
+    </span>
+  );
+  const toolbar = (mobile: boolean) => (
     <div className="pw-toolbar">
       <div className="pw-langs">
         {isModule ? (
@@ -422,29 +597,40 @@ export default function CodeWorkbench({
         )}
       </div>
       <div className="pw-toolbar-right">
-        <button className="ghost small-ghost" onClick={resetCode} title="reset to starter code">
-          <PiArrowCounterClockwise size={13} /> reset
+        {clock}
+        <button
+          className={`ghost small-ghost pw-interview ${interview ? "on" : ""}`}
+          onClick={toggleInterview}
+          title={interview ? "leave interview mode" : "interview mode: countdown, no hints or solution"}
+          aria-pressed={interview}
+        >
+          interview
         </button>
-        {isModule ? (
-          <button className="btn submit pw-btn" onClick={doSubmit} disabled={busy !== null}>
-            <Mascot size={14} state={busy === "submit" ? "running" : "idle"} />
-            {busy === "submit" ? "checking…" : "check"}
-            <kbd>{MOD}↵</kbd>
-          </button>
-        ) : (
-          <>
-            <button className="btn run pw-btn" onClick={doRun} disabled={busy !== null || customBusy}>
-              <PiPlay size={13} />
-              {busy === "run" ? "running…" : "run"}
+        <button className="ghost small-ghost" onClick={resetCode} title="reset to starter code">
+          <PiArrowCounterClockwise size={13} />
+          <span className="pw-hide-narrow">reset</span>
+        </button>
+        {!mobile &&
+          (isModule ? (
+            <button className="btn submit pw-btn" onClick={doSubmit} disabled={busy !== null}>
+              <Mascot size={14} state={busy === "submit" ? "running" : "idle"} />
+              {busy === "submit" ? "checking…" : "check"}
               <kbd>{MOD}↵</kbd>
             </button>
-            <button className="btn submit pw-btn" onClick={doSubmit} disabled={busy !== null || customBusy}>
-              <PiUploadSimple size={14} />
-              {busy === "submit" ? "submitting…" : "submit"}
-              <kbd>⇧{MOD}↵</kbd>
-            </button>
-          </>
-        )}
+          ) : (
+            <>
+              <button className="btn run pw-btn" onClick={doRun} disabled={busy !== null || customBusy}>
+                <PiPlay size={13} />
+                {busy === "run" ? "running…" : "run"}
+                <kbd>{MOD}↵</kbd>
+              </button>
+              <button className="btn submit pw-btn" onClick={doSubmit} disabled={busy !== null || customBusy}>
+                <PiUploadSimple size={14} />
+                {busy === "submit" ? "submitting…" : "submit"}
+                <kbd>⇧{MOD}↵</kbd>
+              </button>
+            </>
+          ))}
       </div>
     </div>
   );
@@ -455,8 +641,12 @@ export default function CodeWorkbench({
       lang={activeLang}
       tab={consoleTab}
       onTab={setConsoleTab}
-      open={consoleOpen}
+      open={narrow ? true : consoleOpen}
       onToggle={() => {
+        if (narrow) {
+          setSheetOpen(false);
+          return;
+        }
         if (consoleOpen) consolePanel.current?.collapse();
         else consolePanel.current?.expand();
         setConsoleOpen(!consoleOpen);
@@ -467,6 +657,8 @@ export default function CodeWorkbench({
       error={error}
       nextLesson={nextLesson}
       courseId={courseId}
+      stats={submit?.verdict === "accepted" ? stats : null}
+      sheet={narrow}
       custom={
         isModule
           ? undefined
@@ -489,9 +681,9 @@ export default function CodeWorkbench({
     />
   );
 
-  const editor = (
+  const editor = (mobile: boolean) => (
     <div className="pw-editor">
-      {toolbar}
+      {toolbar(mobile)}
       <CodeEditor language={activeLang} value={code} onChange={onCodeChange} />
     </div>
   );
@@ -500,13 +692,58 @@ export default function CodeWorkbench({
   const frameClass = `pw-right ${solved ? "is-solved" : ""} ${hasAttempted ? "" : "is-fresh"}`;
 
   if (narrow) {
+    const swipe = { x: 0 };
     return (
-      <div className="pw-stack">
-        {!zen && left}
-        <div className={frameClass}>
-          <div className="pw-editor-fixed">{editor}</div>
-          {consoleEl}
+      <div className={`pw-m ${frameClass}`}>
+        <div className="pw-seg" role="tablist">
+          <button role="tab" aria-selected={mView === "read"} className={mView === "read" ? "on" : ""} onClick={() => setMView("read")}>
+            <PiBookOpen size={14} /> read
+          </button>
+          <button role="tab" aria-selected={mView === "code"} className={mView === "code" ? "on" : ""} onClick={() => setMView("code")}>
+            <PiCode size={14} /> code
+          </button>
         </div>
+        {mView === "read" ? (
+          <div
+            onTouchStart={(e) => (swipe.x = e.touches[0].clientX)}
+            onTouchEnd={(e) => {
+              // a left swipe on the reading view opens the editor
+              if (swipe.x - e.changedTouches[0].clientX > 80) setMView("code");
+            }}
+          >
+            {left}
+          </div>
+        ) : (
+          <div className="pw-m-editor">{editor(true)}</div>
+        )}
+        {mView === "code" && (
+          <div className="pw-m-bar">
+            <button className="pw-m-tests" onClick={() => setSheetOpen((o) => !o)}>
+              <PiCaretUp size={14} /> tests
+              {submit ? (submit.verdict === "accepted" ? <span className="tc-dot pass" /> : <span className="tc-dot fail" />) : run ? <span className={`tc-dot ${run.publicTests.every((t) => t.passed) ? "pass" : "fail"}`} /> : null}
+            </button>
+            {isModule ? (
+              <button className="btn submit" onClick={doSubmit} disabled={busy !== null}>
+                {busy ? "checking…" : "check"}
+              </button>
+            ) : (
+              <>
+                <button className="btn run" onClick={doRun} disabled={busy !== null || customBusy}>
+                  <PiPlay size={13} /> {busy === "run" ? "running…" : "run"}
+                </button>
+                <button className="btn submit" onClick={doSubmit} disabled={busy !== null || customBusy}>
+                  <PiUploadSimple size={14} /> {busy === "submit" ? "judging…" : "submit"}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {mView === "code" && sheetOpen && (
+          <>
+            <div className="pw-sheet-scrim" onClick={() => setSheetOpen(false)} />
+            <div className="pw-sheet">{consoleEl}</div>
+          </>
+        )}
       </div>
     );
   }
@@ -515,7 +752,7 @@ export default function CodeWorkbench({
     <div className={frameClass}>
       <PanelGroup direction="vertical" autoSaveId="trucoder-pw-v" className="pw-vgroup">
         <Panel defaultSize={62} minSize={30} className="pw-vpanel">
-          {editor}
+          {editor(false)}
         </Panel>
         <PanelResizeHandle className="pw-vhandle" />
         <Panel

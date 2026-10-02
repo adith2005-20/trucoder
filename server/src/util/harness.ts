@@ -31,13 +31,17 @@ export const TRU_SENTINEL = "@TRU@";
 const PYTHON_DRIVER = `
 import json
 import sys
+import time
 
 def __tru_run():
     _data = json.load(sys.stdin)
     for _t in _data["tests"]:
         try:
+            _t0 = time.perf_counter()
             _out = solve(*_t["args"])
+            _ms = (time.perf_counter() - _t0) * 1000
             print("@TRU@" + json.dumps(_out, separators=(",", ":")))
+            print("@TRUT@%.3f" % _ms)
         except Exception as _e:
             print("@TRU@" + json.dumps({"__tru_error__": repr(_e)}, separators=(",", ":")))
 
@@ -50,7 +54,10 @@ const fs = require('fs');
 const __data = JSON.parse(fs.readFileSync(0, 'utf8'));
 for (const __t of __data.tests) {
   try {
-    process.stdout.write("@TRU@" + JSON.stringify(solve(...__t.args)) + "\\n");
+    const __t0 = process.hrtime.bigint();
+    const __out = solve(...__t.args);
+    const __ms = Number(process.hrtime.bigint() - __t0) / 1e6;
+    process.stdout.write("@TRU@" + JSON.stringify(__out) + "\\n@TRUT@" + __ms.toFixed(3) + "\\n");
   } catch (__e) {
     process.stdout.write("@TRU@" + JSON.stringify({ __tru_error__: String(__e && __e.stack || __e) }) + "\\n");
   }
@@ -96,8 +103,11 @@ public class Main {
                 for (int i = 0; i < rawArgs.size(); i++) {
                     callArgs[i] = toJava(rawArgs.get(i), target.getParameterTypes()[i]);
                 }
+                long t0 = System.nanoTime();
                 Object result = target.invoke(null, callArgs);
+                double ms = (System.nanoTime() - t0) / 1e6;
                 System.out.println("@TRU@" + new Gson().toJson(result));
+                System.out.println("@TRUT@" + String.format(java.util.Locale.ROOT, "%.3f", ms));
             } catch (Exception ex) {
                 Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
                 JsonObject e = new JsonObject();
@@ -137,6 +147,7 @@ public class Main {
 `;
 
 const CPP_DRIVER = `#include <nlohmann/json.hpp>
+#include <chrono>
 #include <iostream>
 #include <string>
 #include <type_traits>
@@ -239,7 +250,10 @@ int main() {
   std::cin >> data;
   for (const auto& t : data["tests"]) {
     try {
+      auto __t0 = std::chrono::steady_clock::now();
       __tru_run(t);
+      double __ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - __t0).count();
+      std::cout << "@TRUT@" << __ms << "\\n";
     } catch (const std::exception& e) {
       std::cout << "@TRU@" << json{{"__tru_error__", std::string(e.what())}}.dump(-1, ' ', true) << "\\n";
     } catch (...) {
