@@ -8,7 +8,6 @@ import { diffLines } from "../diff";
 import type { CodeBlock, CustomTestResult, Lang, RunResult, SubmissionSummary, SubmitResult } from "../types";
 import AttemptsTab from "./AttemptsTab";
 import CodeEditor from "./CodeEditor";
-import Markdown from "./Markdown";
 import Mascot from "./Mascot";
 import { HintsTab, LockedTab, PaneTabs, ProblemTab, SolutionTab, type PaneTab, type PaneTabDef, type ProblemMeta } from "./ProblemPane";
 import TestConsole, { type AcceptStats, type ConsoleTab } from "./TestConsole";
@@ -85,6 +84,7 @@ export default function CodeWorkbench({
   lastLanguage,
   onAccepted,
   lessonSlot,
+  navSlot,
   hasLesson,
   nextLesson,
   solved,
@@ -99,6 +99,8 @@ export default function CodeWorkbench({
   onAccepted: () => void;
   /** The lesson's reading material + nav, rendered in the Lesson tab. */
   lessonSlot: ReactNode;
+  /** Previous / next lesson row. */
+  navSlot: ReactNode;
   hasLesson: boolean;
   nextLesson: { id: string; title: string } | null;
   solved: boolean;
@@ -131,7 +133,7 @@ export default function CodeWorkbench({
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>(isModule ? "result" : "tests");
   const [consoleOpen, setConsoleOpen] = useState(true);
   // Zen: the problem is a strip above the editor; a tab click unfolds it.
-  const [zenOpen, setZenOpen] = useState(false);
+  const [zenHelp, setZenHelp] = useState<PaneTab | null>(null);
   const consolePanel = useRef<ImperativePanelHandle>(null);
   // Phone layout: read the problem OR write code; results ride in a bottom sheet.
   const [mView, setMView] = useState<"read" | "code">("read");
@@ -246,7 +248,7 @@ export default function CodeWorkbench({
         lsSet(timerKey, "0");
         setClockStopped(false);
         setPaneTab((t) => (t === "hints" || t === "solution" ? "problem" : t));
-        setZenOpen(false);
+        setZenHelp(null);
       }
       return next;
     });
@@ -456,13 +458,6 @@ export default function CodeWorkbench({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  useEffect(() => {
-    if (!zenOpen) return;
-    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && setZenOpen(false);
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
-  }, [zenOpen]);
-
   // ---- left pane ----
   const tabs: PaneTabDef[] = [
     { id: "problem", label: "Problem" },
@@ -475,7 +470,12 @@ export default function CodeWorkbench({
   const leftBody = (() => {
     switch (paneTab) {
       case "lesson":
-        return lessonSlot;
+        return (
+          <>
+            {lessonSlot}
+            {navSlot}
+          </>
+        );
       case "hints":
         return interview ? (
           <LockedTab what="hints" onLeave={toggleInterview} />
@@ -545,17 +545,19 @@ export default function CodeWorkbench({
         if (!narrow) setConsoleOpen(!consoleOpen);
       },
       cycleTab: () => {
-        const open = tabs.filter((t) => !t.locked);
+        // zen shows problem + lesson inline, so only the help tabs cycle there
+        const open = tabs.filter((t) => !t.locked && (!zen || t.id === "hints" || t.id === "solution" || t.id === "attempts"));
+        if (!open.length) return;
         const i = open.findIndex((t) => t.id === paneTab);
         const next = open[(i + 1) % open.length].id;
         setPaneTab(next);
-        if (zen) setZenOpen(true);
+        if (zen) setZenHelp(next);
         setMView("read");
       },
       revealHint: () => {
         if (interview || !block.hints.length) return;
         setPaneTab("hints");
-        if (zen) setZenOpen(true);
+        if (zen) setZenHelp("hints");
         setMView("read");
         setHintsShown((n) => Math.min(n + 1, block.hints.length));
       },
@@ -641,7 +643,7 @@ export default function CodeWorkbench({
       lang={activeLang}
       tab={consoleTab}
       onTab={setConsoleTab}
-      open={narrow ? true : consoleOpen}
+      open={narrow || zen ? true : consoleOpen}
       onToggle={() => {
         if (narrow) {
           setSheetOpen(false);
@@ -771,32 +773,42 @@ export default function CodeWorkbench({
     </div>
   );
 
-  if (zen)
+  if (zen) {
+    const helpTabs = tabs.filter((t) => t.id === "hints" || t.id === "solution" || t.id === "attempts");
     return (
       <div className="pw-zen">
-        <div className={`pw-zen-top ${zenOpen ? "open" : ""}`}>
-          <PaneTabs
-            tabs={tabs}
-            tab={zenOpen ? paneTab : ("" as PaneTab)}
-            onTab={(t) => {
-              if (zenOpen && t === paneTab) setZenOpen(false);
-              else {
-                setPaneTab(t);
-                setZenOpen(true);
-              }
-            }}
-          />
-          {zenOpen ? (
-            <div className="pw-pane-scroll pw-zen-scroll">{leftBody}</div>
-          ) : (
-            <button className="pw-zen-peek" onClick={() => setZenOpen(true)} title="show the full problem">
-              <Markdown>{block.task}</Markdown>
-            </button>
-          )}
+        <ProblemTab
+          block={block}
+          lang={activeLang}
+          hasLesson={false}
+          onGoLesson={() => {}}
+          meta={{ ...meta, solved }}
+        />
+        {hasLesson && <div className="pw-zen-lesson">{lessonSlot}</div>}
+        <div className={`pw-zen-code ${frameClass}`}>
+          <div className="pw-zen-editor">{editor(false)}</div>
+          <div className="pw-zen-console">{consoleEl}</div>
         </div>
-        {right}
+        {helpTabs.length > 0 && (
+          <div className="pw-zen-help">
+            <PaneTabs
+              tabs={helpTabs}
+              tab={zenHelp ?? ("" as PaneTab)}
+              onTab={(t) => {
+                if (zenHelp === t) setZenHelp(null);
+                else {
+                  setPaneTab(t);
+                  setZenHelp(t);
+                }
+              }}
+            />
+            {zenHelp && <div className="pw-zen-help-body">{leftBody}</div>}
+          </div>
+        )}
+        <div className="pw-zen-nav">{navSlot}</div>
       </div>
     );
+  }
 
   return (
     <PanelGroup direction="horizontal" autoSaveId="trucoder-pw-h" className="split-group">

@@ -97,15 +97,15 @@ function defineEditorTheme(monaco: any, t: ThemeDef) {
         { token: "identifier", foreground: c.ink.replace("#", "") },
       ],
       colors: {
-        "editor.background": c.bg,
+        "editor.background": "#" + mix(c.bg, c.ink, 0.05),
         "editor.foreground": c.ink,
         "editorCursor.foreground": c.caret,
         "editor.selectionBackground": hexToRgba(c.accent, 0.28),
         "editor.inactiveSelectionBackground": hexToRgba(c.accent, 0.1),
-        "editor.lineHighlightBackground": c.surface2,
+        "editor.lineHighlightBackground": "#" + mix(c.bg, c.ink, 0.09),
         "editorLineNumber.foreground": c.muted,
         "editorLineNumber.activeForeground": c.ink,
-        "editorGutter.background": c.bg,
+        "editorGutter.background": "#" + mix(c.bg, c.ink, 0.05),
         "editorWidget.background": c.surface,
         "editorWidget.border": c.hairline,
         "editorIndentGuide.background1": c.hairline,
@@ -261,6 +261,30 @@ export default function CodeEditor({
       cancelled = true;
     };
   }, [settings.font, settings.ligatures, editorReady]);
+
+  // Browser zoom / devicePixelRatio changes make Monaco's cached glyph metrics
+  // stale (gutter numbers drift out of their column). Zoom fires `resize`, so
+  // re-measure shortly after the last one.
+  useEffect(() => {
+    if (!editorReady) return;
+    let t = 0;
+    const on = () => {
+      clearTimeout(t);
+      t = window.setTimeout(() => {
+        try {
+          (window as any).__tcMonaco?.editor.remeasureFonts();
+          editorRef.current?.layout();
+        } catch {
+          /* non-fatal */
+        }
+      }, 150);
+    };
+    window.addEventListener("resize", on);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("resize", on);
+    };
+  }, [editorReady]);
 
   function beforeMount(monaco: any) {
     (window as any).__tcMonaco = monaco;

@@ -526,12 +526,8 @@ export default function LessonView() {
           lessonId={lessonId}
           block={codeBlock}
           lastLanguage={p.lastLanguage}
-          lessonSlot={
-            <div className="pw-lesson">
-              {flow.map(renderBlock)}
-              {navRow}
-            </div>
-          }
+          lessonSlot={<div className="pw-lesson">{flow.map(renderBlock)}</div>}
+          navSlot={navRow}
           hasLesson={flow.length > 0}
           nextLesson={p.nextLesson}
           solved={p.progress.solved}

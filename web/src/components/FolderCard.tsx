@@ -50,6 +50,7 @@ export default function FolderCard({
     <article className={`dossier ${complete ? "is-complete" : ""} ${started ? "is-started" : ""}`}>
       <span className="dossier-sheet s2" aria-hidden="true" />
       <span className="dossier-sheet s1" aria-hidden="true" />
+      <div className="dossier-fold">
       <span className="dossier-tab">
         <span className="dossier-no">{String(index + 1).padStart(2, "0")}</span>
         {folder.courseCount} {folder.courseCount === 1 ? "course" : "courses"}
@@ -88,6 +89,7 @@ export default function FolderCard({
             )}
           </div>
         </div>
+      </div>
       </div>
     </article>
   );

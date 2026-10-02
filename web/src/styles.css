@@ -3344,34 +3344,47 @@ button.ghost.small-ghost.on { color: var(--accent); }
   gap: 34px 28px; align-items: stretch;
 }
 
-/* ---- dossiers: tab, loose sheets, front panel -------------------------- */
+/* ---- dossiers: tab + panel are ONE shape (.dossier-fold), sheets slide behind -- */
 .dossier {
   /* themes like phantom set --muted very close to --surface; secondary text on
      the card derives from the ink instead, so it reads in every theme */
   --dim: color-mix(in srgb, var(--ink) 62%, var(--surface));
   --dim-2: color-mix(in srgb, var(--ink) 46%, var(--surface));
-  position: relative; min-width: 0; display: flex; flex-direction: column; padding-top: 26px;
+  --edge: var(--hairline);
+  position: relative; min-width: 0; display: flex; flex-direction: column; padding-top: 14px;
 }
+.dossier:hover, .dossier:focus-within { --edge: color-mix(in srgb, var(--accent) 50%, var(--hairline)); }
+.dossier-fold {
+  position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; padding-top: 27px; min-width: 0;
+  transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.dossier:hover .dossier-fold, .dossier:focus-within .dossier-fold { transform: translateY(-4px); }
 .dossier-tab {
-  position: absolute; top: 0; left: 18px; z-index: 3; display: inline-flex; align-items: center; gap: 9px;
-  height: 27px; padding: 0 14px 0 11px; font: 11px/1 var(--font-mono); color: var(--dim); white-space: nowrap;
-  background: var(--surface); border: 1px solid var(--hairline); border-bottom: none; border-radius: 9px 9px 0 0;
+  position: absolute; top: 0; left: 20px; z-index: 3; display: inline-flex; align-items: center; gap: 9px;
+  height: 28px; padding: 0 15px 0 12px; font: 11px/1 var(--font-mono); color: var(--dim); white-space: nowrap;
+  background: var(--surface); border: 1px solid var(--edge); border-bottom: none; border-radius: 9px 9px 0 0;
   transition: color 0.18s, border-color 0.18s;
 }
-/* the tab's foot merges into the panel: it covers the panel's top border */
+/* the tab's foot erases the panel's top border beneath it, so the two read as one piece */
 .dossier-tab::after { content: ""; position: absolute; left: -1px; right: -1px; bottom: -1px; height: 2px; background: var(--surface); }
+.dossier:hover .dossier-tab, .dossier:focus-within .dossier-tab { color: var(--accent); }
 .dossier-no { color: var(--accent); letter-spacing: 0.06em; }
 .dossier-front {
   position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; min-width: 0;
-  padding: 20px 22px 16px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 0 12px 12px 12px;
-  transition: transform 0.2s cubic-bezier(0.2, 0.7, 0.3, 1), border-color 0.18s, box-shadow 0.2s;
+  padding: 20px 22px 16px; background: var(--surface); border: 1px solid var(--edge); border-radius: 0 12px 12px 12px;
+  transition: border-color 0.18s, box-shadow 0.22s;
 }
+.dossier:hover .dossier-front, .dossier:focus-within .dossier-front { box-shadow: var(--pop); }
+/* loose sheets: plain strips behind the fold, they only slide, never rotate */
 .dossier-sheet {
-  position: absolute; left: 14px; right: 14px; top: 20px; bottom: 0; z-index: 1; border-radius: 10px;
-  background: var(--surface2); border: 1px solid var(--hairline);
+  position: absolute; top: 33px; bottom: 6px; z-index: 1; border-radius: 10px 10px 0 0;
+  background: color-mix(in srgb, var(--ink) 9%, var(--bg)); border: none;
   transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
-.dossier-sheet.s2 { z-index: 0; transform: translateY(-3px) rotate(-0.5deg); opacity: 0.55; }
+.dossier-sheet.s1 { left: 16px; right: 16px; transform: translateY(0); }
+.dossier-sheet.s2 { left: 30px; right: 30px; transform: translateY(-4px); background: color-mix(in srgb, var(--ink) 5%, var(--bg)); }
+.dossier:hover .dossier-sheet.s1, .dossier:focus-within .dossier-sheet.s1 { transform: translateY(-8px); }
+.dossier:hover .dossier-sheet.s2, .dossier:focus-within .dossier-sheet.s2 { transform: translateY(-14px); }
 .dossier-hit { position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
 .dossier-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .dossier-front > *:not(.dossier-hit) { position: relative; pointer-events: none; }
@@ -3381,7 +3394,7 @@ button.ghost.small-ghost.on { color: var(--accent); }
   margin: 8px 0 16px; color: var(--dim); font-size: 13.5px; line-height: 1.55;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
-.dossier-list { list-style: none; margin: 0 0 18px; padding: 10px 0 0; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 5px; }
+.dossier-list { list-style: none; margin: 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .dossier-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; font-size: 12.5px; min-width: 0; }
 .dossier-list-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .dossier-list-n { flex-shrink: 0; font: 11px var(--font-mono); color: var(--dim); font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; }
@@ -3407,11 +3420,6 @@ button.ghost.small-ghost.on { color: var(--accent); }
 .seg.full > span { background: var(--ok); }
 .dossier .seg { background: color-mix(in srgb, var(--ink) 16%, var(--surface)); }
 
-/* hover / focus: the sheets fan out, the tab lights up, the panel lifts */
-.dossier:hover .dossier-front, .dossier:focus-within .dossier-front { transform: translateY(-3px); border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline)); box-shadow: var(--pop); }
-.dossier:hover .dossier-sheet.s1, .dossier:focus-within .dossier-sheet.s1 { transform: translateY(-9px) rotate(-1deg); }
-.dossier:hover .dossier-sheet.s2, .dossier:focus-within .dossier-sheet.s2 { transform: translateY(-14px) rotate(1.2deg); }
-.dossier:hover .dossier-tab, .dossier:focus-within .dossier-tab { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline)); transform: none; }
 .dossier.is-complete .dossier-tab { color: var(--ok); }
 .dossier.is-complete .dossier-no { color: var(--ok); }
 
@@ -3420,10 +3428,10 @@ button.ghost.small-ghost.on { color: var(--accent); }
   .dossier-front { padding: 16px 16px 14px; }
   .dossier-title { font-size: 17px; }
 }
-@media (hover: none) { .dossier:hover .dossier-front { transform: none; box-shadow: none; } }
+@media (hover: none) { .dossier:hover .dossier-fold { transform: none; } .dossier:hover .dossier-front { box-shadow: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .dossier-front, .dossier-sheet, .seg > span { transition: none !important; }
-  .dossier:hover .dossier-front, .dossier:hover .dossier-sheet { transform: none !important; }
+  .dossier-fold, .dossier-front, .dossier-sheet, .seg > span { transition: none !important; }
+  .dossier:hover .dossier-fold, .dossier:hover .dossier-sheet { transform: none !important; }
 }
 
 /* even card rhythm: three lines of description on every card, then the fold */
@@ -3556,7 +3564,6 @@ button.ghost.small-ghost.on { color: var(--accent); }
    (Testcases / Result). Everything is theme tokens, nothing hard-coded.
    ════════════════════════════════════════════════════════════════════ */
 .lesson-page-pw { overflow: hidden; gap: 10px; padding-top: 0; }
-.lesson-page-zen.lesson-page-pw { padding-bottom: 14px; }
 
 /* ---- one-row header: crumbs + status + actions + prev/next ---- */
 .pw-head {
@@ -3684,22 +3691,6 @@ a.pw-step:hover { color: var(--ink); background: var(--surface2); }
   font-family: var(--font-mono); font-size: 10px; font-weight: 500; opacity: 0.6; margin-left: 2px;
   padding: 1px 4px; border-radius: 3px; background: color-mix(in srgb, currentColor 12%, transparent);
 }
-.pw-zen { flex: 1; min-height: 0; width: 100%; max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
-.pw-zen > .pw-right { flex: 1; min-height: 0; }
-.pw-zen { position: relative; }
-.pw-zen-top { flex-shrink: 0; position: relative; z-index: 15; }
-/* unfolded, the problem floats over the editor instead of squeezing it */
-.pw-zen-scroll {
-  position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; max-height: 62vh;
-  padding: 18px 22px 24px; background: var(--bg); border-radius: var(--radius-lg); box-shadow: var(--pop);
-}
-.pw-zen-scroll > * { max-width: 760px; }
-.pw-zen-peek {
-  display: block; width: 100%; text-align: left; cursor: pointer; background: none; border: none; color: var(--ink);
-  font-family: inherit; padding: 10px 6px 4px; font-size: 14px; line-height: 1.55;
-}
-.pw-zen-peek p { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.pw-zen-peek:hover p { color: var(--accent); }
 .pw-stack { display: flex; flex-direction: column; gap: 14px; }
 .pw-stack .pw-left { height: auto; }
 .pw-stack .pw-pane-scroll { overflow: visible; padding: 16px 2px 8px; }
@@ -3904,3 +3895,58 @@ a.pw-step:hover { color: var(--ink); background: var(--surface2); }
 .folder-head-track-row .seg { background: color-mix(in srgb, var(--ink) 16%, var(--bg)); }
 .continue-line { overflow: hidden; }
 .continue-course { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ════════════════════════════════════════════════════════════════════
+   Calm surfaces. The workspace uses tint, not outlines: panels are the page
+   background nudged toward the theme ink, so they separate on every theme
+   (including ones whose --surface is nearly the page color). One outline
+   survives: the focused/selected control.
+   ════════════════════════════════════════════════════════════════════ */
+.lesson-page-pw {
+  --panel: color-mix(in srgb, var(--ink) 5%, var(--bg));
+  --panel-hi: color-mix(in srgb, var(--ink) 9%, var(--bg));
+}
+.pw-head, .pw-tabs, .pw-problem-head, .pw-toolbar, .tc-head { border-bottom: none; }
+.pw-problem-head { padding-bottom: 0; margin-bottom: 20px; }
+.lesson-page-pw .resize-handle::before { display: none; }
+.pw-sig code, .pw-example, .pw-hint, .tc-io pre { background: var(--panel); box-shadow: none; border: none; }
+.pw-editor, .tc { border: none; background: var(--panel); }
+.pw-right.is-solved .pw-editor { border: none; }
+.pw-toolbar { background: transparent; }
+.tc-head { background: transparent; }
+.tc-io pre, .tc-field textarea { background: var(--panel-hi); border: none; box-shadow: none; }
+.tc-field textarea:focus { outline: 1.5px solid var(--accent); border: none; }
+.tc-chip { background: var(--panel-hi); border: none; }
+.tc-chip.on { background: var(--bg); color: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); }
+.tc-chip.add { background: none; border: none; color: var(--muted); }
+.tc-chip.add.on { background: var(--panel-hi); box-shadow: none; }
+.tc-chip.pass { background: color-mix(in srgb, var(--ok) 18%, var(--bg)); }
+.tc-chip.fail { background: color-mix(in srgb, var(--err) 18%, var(--bg)); }
+.tc-chip.pass.on, .tc-chip.fail.on { box-shadow: none; filter: brightness(1.12); }
+.btn.run.pw-btn { background: var(--panel-hi); border: none; }
+.btn.run.pw-btn:hover { background: color-mix(in srgb, var(--ink) 14%, var(--bg)); }
+.tc-run-case { box-shadow: none; background: var(--panel-hi); }
+.pw-reveal { border: none; background: var(--panel); }
+.pw-reveal:hover { background: var(--panel-hi); }
+.pw-attempts .history-row { border: none; background: var(--panel); }
+.pw-attempts .history-row.active { background: var(--accent-soft); }
+.pw-attempts .history-detail { border-top: none; }
+.pw-m-bar { border-top: none; box-shadow: 0 -10px 24px -14px color-mix(in srgb, var(--ink) 40%, transparent); }
+.pw-m-tests { border: none; background: var(--panel-hi); }
+.pw-vhandle { height: 12px; }
+.pw-stack .pw-editor, .pw-m .pw-editor { background: var(--panel); }
+
+/* ---- zen: one scrolling page. Problem, lesson, then the editor. ---- */
+.pw-zen { width: 100%; max-width: 860px; margin: 0 auto; padding: 8px 0 60px; display: flex; flex-direction: column; gap: 6px; }
+.pw-zen .pw-problem-title { font-size: 34px; }
+.pw-zen-lesson { margin-top: 18px; padding-top: 22px; }
+.pw-zen-lesson .pw-lesson > * { max-width: none; }
+.pw-zen-code { margin-top: 34px; display: flex; flex-direction: column; gap: 12px; height: auto; }
+.pw-zen-editor .pw-editor { height: 74vh; min-height: 460px; flex: none; }
+.pw-zen-console .tc { height: 340px; }
+.pw-zen .tc-toggle { display: none; }
+.pw-zen-help { margin-top: 18px; }
+.pw-zen-help-body { padding: 16px 0 4px; }
+.pw-zen-nav { margin-top: 28px; }
+.lesson-page-zen.lesson-page-pw { overflow-y: auto; }
+.pw-m-bar .btn.run { border: none; background: var(--panel-hi); }
