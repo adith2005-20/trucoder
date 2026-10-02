@@ -5,6 +5,7 @@ import { api } from "../api";
 import { useDocumentTitle } from "../title";
 import type { CourseSummary, FolderSummary } from "../types";
 import CourseCard from "./CourseCard";
+import { SegmentBar } from "./FolderCard";
 import Loader from "./Loader";
 
 /** A folder page: the dossier opened. The head carries the tab motif, the
@@ -99,9 +100,7 @@ export default function FolderView() {
           )}
         </div>
         <div className="folder-head-track-row">
-          <div className="progress-track-sm">
-            <div className="progress-fill-sm" style={{ width: `${pct}%` }} />
-          </div>
+          <SegmentBar courses={members} label={`${folder.title}: ${pct}% done`} />
           <span className="folder-head-pct">
             {folder.solved}/{folder.lessonCount} done · {pct}%
           </span>

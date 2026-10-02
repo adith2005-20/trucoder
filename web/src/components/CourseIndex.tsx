@@ -128,8 +128,8 @@ export default function CourseIndex() {
                 <span className="index-label-count">{folders.length}</span>
               </div>
               <div className="folder-grid">
-                {folders.map((f) => (
-                  <FolderCard key={f.id} folder={f} />
+                {folders.map((f, i) => (
+                  <FolderCard key={f.id} folder={f} index={i} courses={courses.filter((c) => c.folder === f.id)} />
                 ))}
               </div>
             </section>
